@@ -1,18 +1,15 @@
 package com.cosmic.livestudio.media
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.media.MediaCodec.CodecCapabilities
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.androidView
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -80,7 +77,7 @@ class DecoderSurfaceView constructor(context: Context) : SurfaceView(context), S
     private fun initCodec() {
         try {
             val format = MediaFormat.createVideoFormat("video/avc", 1080, 2400)
-            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodec.CodecCapabilities.COLOR_FormatSurface)
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatSurface)
             codec = MediaCodec.createDecoderByType("video/avc")
             codec!!.configure(format, surface, null, 0)
             codec!!.start()
@@ -130,10 +127,5 @@ class DecoderSurfaceView constructor(context: Context) : SurfaceView(context), S
                 }
             } catch (_: Exception) {}
         }
-    }
-
-    override fun detachFromWindow() {
-        stopCodec()
-        super.detachFromWindow()
     }
 }

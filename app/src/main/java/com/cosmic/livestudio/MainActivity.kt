@@ -25,13 +25,12 @@ import kotlinx.coroutines.launch
 // ------------------------------------------------------------
 class MainActivity : ComponentActivity() {
 
-    private lateinit var viewModel: MirrorViewModel
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        viewModel = rememberMirrorViewModel()
         setContent {
+            val viewModel = rememberMirrorViewModel()
             CosmicTheme {
                 CosmicBackground {
                     AppRouter(viewModel = viewModel, scope = scope)

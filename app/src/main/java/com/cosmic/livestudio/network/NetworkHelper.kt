@@ -34,7 +34,7 @@ class NetworkHelper private constructor(private val context: Context) {
     private val defaultGatewayCandidates = listOf("192.168.43.1", "192.168.137.1", "192.168.1.1", "192.168.0.1")
 
     // Detect the default gateway IP when connected to a hotspot / Wi-Fi
-    suspend fun detectHotspotGatewayIp(): String? {
+    fun detectHotspotGatewayIp(): String? {
         val network = connectivityManager.activeNetwork ?: return null
         val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return null
         if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
@@ -42,8 +42,11 @@ class NetworkHelper private constructor(private val context: Context) {
         val linkProperties = connectivityManager.getLinkProperties(network) ?: return null
         val routes = linkProperties.routes
         for (route in routes) {
-            if (route.isDefaultRoute && route.gateway != null) {
-                return route.gateway.hostAddress
+            if (route.isDefaultRoute) {
+                val gw = route.gateway
+                if (gw != null) {
+                    return gw.hostAddress
+                }
             }
         }
         // Fallback to first candidate if reachable on the active Wi-Fi
@@ -95,7 +98,7 @@ class NetworkHelper private constructor(private val context: Context) {
                 callback(null, null)
             }
             override fun onServiceResolved(info: NsdServiceInfo) {
-                callback(info.host, info.port)
+                callback(info.host.hostAddress, info.port)
             }
         }
         nsdManager.resolveService(info, resolver)
