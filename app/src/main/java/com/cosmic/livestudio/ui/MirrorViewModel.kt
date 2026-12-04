@@ -12,28 +12,88 @@ import com.cosmic.livestudio.adb.AdbPairingClient
 import com.cosmic.livestudio.adb.ScrcpyController
 import com.cosmic.livestudio.data.HostPreferences
 
-// ------------------------------------------------------------
-// MirrorViewModel: UI state & ADB connection orchestration
-// ------------------------------------------------------------
 class MirrorViewModel {
 
     // UI state
-    var ip by mutableStateOf("192.168.43.1")
-    var pairingPort by mutableStateOf("37842")
-    var pairingCode by mutableStateOf("482915")
-    var connectPort by mutableStateOf("41295")
-    var isPaired by mutableStateOf(false)
-    var isStreaming by mutableStateOf(false)
-    var status by mutableStateOf("DISCONNECTED")
-    var resolution by mutableStateOf("1080P")
-    var fps by mutableStateOf(60)
-    var bitrate by mutableStateOf(8f)
-    var remoteTouch by mutableStateOf(true)
-    var turnOffHostScreen by mutableStateOf(false)
-    var forwardAudio by mutableStateOf(true)
-    var bootstrapStep by mutableStateOf(0)
-    var bootstrapMessage by mutableStateOf("")
-    var gatewayIp by mutableStateOf("")
+    private val _ip = mutableStateOf("192.168.43.1")
+    var ip: String
+        get() = _ip.value
+        set(value) { _ip.value = value }
+
+    private val _pairingPort = mutableStateOf("37842")
+    var pairingPort: String
+        get() = _pairingPort.value
+        set(value) { _pairingPort.value = value }
+
+    private val _pairingCode = mutableStateOf("482915")
+    var pairingCode: String
+        get() = _pairingCode.value
+        set(value) { _pairingCode.value = value }
+
+    private val _connectPort = mutableStateOf("41295")
+    var connectPort: String
+        get() = _connectPort.value
+        set(value) { _connectPort.value = value }
+
+    private val _isPaired = mutableStateOf(false)
+    var isPaired: Boolean
+        get() = _isPaired.value
+        set(value) { _isPaired.value = value }
+
+    private val _isStreaming = mutableStateOf(false)
+    var isStreaming: Boolean
+        get() = _isStreaming.value
+        set(value) { _isStreaming.value = value }
+
+    private val _status = mutableStateOf("DISCONNECTED")
+    var status: String
+        get() = _status.value
+        set(value) { _status.value = value }
+
+    private val _resolution = mutableStateOf("1080P")
+    var resolution: String
+        get() = _resolution.value
+        set(value) { _resolution.value = value }
+
+    private val _fps = mutableStateOf(60)
+    var fps: Int
+        get() = _fps.value
+        set(value) { _fps.value = value }
+
+    private val _bitrate = mutableStateOf(8f)
+    var bitrate: Float
+        get() = _bitrate.value
+        set(value) { _bitrate.value = value }
+
+    private val _remoteTouch = mutableStateOf(true)
+    var remoteTouch: Boolean
+        get() = _remoteTouch.value
+        set(value) { _remoteTouch.value = value }
+
+    private val _turnOffHostScreen = mutableStateOf(false)
+    var turnOffHostScreen: Boolean
+        get() = _turnOffHostScreen.value
+        set(value) { _turnOffHostScreen.value = value }
+
+    private val _forwardAudio = mutableStateOf(true)
+    var forwardAudio: Boolean
+        get() = _forwardAudio.value
+        set(value) { _forwardAudio.value = value }
+
+    private val _bootstrapStep = mutableStateOf(0)
+    var bootstrapStep: Int
+        get() = _bootstrapStep.value
+        set(value) { _bootstrapStep.value = value }
+
+    private val _bootstrapMessage = mutableStateOf("")
+    var bootstrapMessage: String
+        get() = _bootstrapMessage.value
+        set(value) { _bootstrapMessage.value = value }
+
+    private val _gatewayIp = mutableStateOf("")
+    var gatewayIp: String
+        get() = _gatewayIp.value
+        set(value) { _gatewayIp.value = value }
 
     // ADB / scrcpy clients
     private var adbConnection: AdbConnection? = null
@@ -108,7 +168,7 @@ class MirrorViewModel {
             host = ip,
             port = 5679,
             onFrame = { _, _, _ -> },
-            onStateChanged { state ->
+            onStateChanged = { state ->
                 if (state == "STREAM_ERROR") {
                     isStreaming = false
                     status = "DISCONNECTED"
