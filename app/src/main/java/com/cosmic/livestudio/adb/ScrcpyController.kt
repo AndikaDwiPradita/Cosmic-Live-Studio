@@ -1,9 +1,9 @@
 package com.cosmic.livestudio.adb
 
-import android.view.MotionEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.DataInputStream
 import java.io.DataOutputStream

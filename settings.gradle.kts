@@ -14,12 +14,13 @@ pluginManagement {
             }
         }
     }
-    dependencyResolutionManagement {
-        repositories.setMode(RepositoryResolutionMode.FAIL_ON_PROJECT_REPOS)
-        repositories {
-            google()
-            mavenCentral()
-        }
+}
+
+dependencyResolutionManagement {
+    repositories.setMode(RepositoryResolutionMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
     }
 }
 

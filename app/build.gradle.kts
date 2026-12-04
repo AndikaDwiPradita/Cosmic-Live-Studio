@@ -56,6 +56,10 @@ android {
             }
         }
     }
+
+    lint {
+        disable += "MissingPermission", "InlinedApi", "ObsoleteLintCustomCheck"
+    }
 }
 
 dependencies {
@@ -83,10 +87,4 @@ dependencies {
     implementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
-}
-
-android {
-    lint {
-        disable += "MissingPermission", "InlinedApi", "ObsoleteLintCustomCheck"
-    }
 }

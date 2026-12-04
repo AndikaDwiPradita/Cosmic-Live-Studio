@@ -5,8 +5,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import com.cosmic.livestudio.ui.theme.CosmicType.jetBrainsMono
 
@@ -23,15 +21,6 @@ fun CosmicTheme(
         darkTheme -> dynamicDarkColorScheme()
         else -> dynamicLightColorScheme()
     }
-    val view = LocalContext.current
-    SideEffect {
-        // Force pure-black OLED background regardless of dynamic scheme
-        val window = view.window
-        if (window != null) {
-            window.decorView.background = androidx.compose.ui.platform.toAndroidColor(CosmicColors.BgPureBlack)
-        }
-    }
-
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography(
