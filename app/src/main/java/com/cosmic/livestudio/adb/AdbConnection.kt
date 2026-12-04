@@ -1,11 +1,13 @@
 package com.cosmic.livestudio.adb
 
 import android.content.Context
+import java.io.EOFException
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.nio.charset.Charsets
+import java.security.SecureRandom
 import java.security.Security
-import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
@@ -28,7 +30,6 @@ class AdbConnection(
     }
 
     private var socket: Socket? = null
-    private var sslSocket: SSLSocket? = null
     private var input: java.io.InputStream? = null
     private var output: OutputStream? = null
 
@@ -45,11 +46,11 @@ class AdbConnection(
             }
             if (useTls) {
                 val sslContext = SSLContext.getInstance("TLSv1.3", "Conscrypt")
-                sslContext.init(null, trustAllManagers(), java.security.SecureRandom())
-                sslSocket = sslContext.createSocket(sock, host, port, true) as SSLSocket
-                sslSocket.enabledProtocols = arrayOf("TLSv1.3")
-                sslSocket.startHandshake()
-                socket = sslSocket
+                sslContext.init(null, trustAllManagers(), SecureRandom())
+                val sslSock = sslContext.socketFactory.createSocket(sock, host, port, true) as SSLSocket
+                sslSock.enabledProtocols = arrayOf("TLSv1.3")
+                sslSock.startHandshake()
+                socket = sslSock
             } else {
                 socket = sock
             }
@@ -64,14 +65,13 @@ class AdbConnection(
     }
 
     // ADB SYNC push: push local file to remote path on host
-    // Simplified SYNC protocol: sends "SEND<path><mode><size>" then file bytes, then "DONE"
     fun syncPush(localPath: String, remotePath: String): Boolean {
         if (!isConnected) return false
         return try {
             val file = java.io.File(localPath)
             val size = file.length()
-            val cmd = "SEND$remotePath\x000644\x00$size\n"
-            output!!.write(cmd.toByteArray(Charsets.UTF_8))
+            val cmd = ("SEND$remotePath\u00000644\u0000$size\n").toByteArray(Charsets.UTF_8)
+            output!!.write(cmd)
             output!!.write(file.readBytes())
             output!!.flush()
 
@@ -79,14 +79,7 @@ class AdbConnection(
             val resp = ByteArray(4)
             readFully(input!!, resp)
             val ok = String(resp, Charsets.UTF_8) == "OKAY"
-            if (!ok) {
-                // read reason
-                val reasonLenBuf = ByteArray(4)
-                readFully(input!!, reasonLenBuf)
-                ok
-            } else {
-                true
-            }
+            ok
         } catch (e: Exception) {
             close()
             false
@@ -102,7 +95,6 @@ class AdbConnection(
             val buf = java.io.ByteArrayOutputStream()
             val tmp = ByteArray(4096)
             var read: Int
-            // Read until socket closes or short read (simplified: read available)
             while (input!!.available() > 0) {
                 read = input!!.read(tmp)
                 if (read < 0) break
@@ -115,7 +107,7 @@ class AdbConnection(
         }
     }
 
-    // Reverse forward: forward local port to host (used for scrcpy socket tunnel)
+    // Forward local port to remote port on host (scrcpy tunnel)
     fun forward(localPort: Int, remotePort: Int): Boolean {
         if (!isConnected) return false
         return try {
@@ -153,6 +145,5 @@ class AdbConnection(
         input = null
         output = null
         socket = null
-        sslSocket = null
     }
 }

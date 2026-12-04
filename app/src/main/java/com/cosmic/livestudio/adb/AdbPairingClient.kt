@@ -4,8 +4,9 @@ import android.content.Context
 import java.io.EOFException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
 import java.security.Security
-import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
@@ -29,7 +30,6 @@ class AdbPairingClient(
     }
 
     // Pair with the host: perform TLS 1.3 handshake + SPAKE2+ key exchange using the 6-digit code.
-    // Returns the negotiated key material (used to bind ADB RSA identity).
     fun pair(): PairingResult {
         val socket = Socket().apply {
             connect(InetSocketAddress(host, pairingPort), 10000)
@@ -38,13 +38,11 @@ class AdbPairingClient(
         var sslSocket: SSLSocket? = null
         try {
             val sslContext = SSLContext.getInstance("TLSv1.3", "Conscrypt")
-            sslContext.init(null, trustAllManagers(), java.security.SecureRandom())
-            sslSocket = sslContext.createSocket(socket, host, pairingPort, true) as SSLSocket
-            sslSocket.enabledProtocols = arrayOf("TLSv1.3")
-            sslSocket.with {
-                useMode = SSLSocket.Mode.CLIENT
-                startHandshake()
-            }
+            sslContext.init(null, trustAllManagers(), SecureRandom())
+            val sslSock = sslContext.socketFactory.createSocket(socket, host, pairingPort, true) as SSLSocket
+            sslSock.enabledProtocols = arrayOf("TLSv1.3")
+            sslSock.startHandshake()
+            sslSocket = sslSock
 
             // SPAKE2+ exchange over the TLS channel using the pairing code as the shared secret
             val keyMaterial = spake2PlusExchange(sslSocket, pairingCode)
@@ -63,7 +61,7 @@ class AdbPairingClient(
         // - send X contribution length-prefixed over TLS
         // - read peer Y contribution
         // - derive shared key K = H(x || Y || code)
-        val rand = java.security.SecureRandom()
+        val rand = SecureRandom()
         val xBytes = ByteArray(32)
         rand.nextBytes(xBytes)
 
@@ -74,16 +72,17 @@ class AdbPairingClient(
         val inStream = socket.inputStream
         val yBytes = readPairingMessage(inStream)
 
-        return deriveKeyMaterial(xBytes, yBytes, code.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+        return deriveKeyMaterial(xBytes, yBytes, code.toByteArray(StandardCharsets.UTF_8))
     }
 
     private fun buildPairingMessage(payload: ByteArray): ByteArray {
-        val len = ByteArray(4)
-        len[0] = (payload.size shr 24 and 0xFF).toByte()
-        len[1] = (payload.size shr 16 and 0xFF).toByte()
-        len[2] = (payload.size shr 8 and 0xFF).toByte()
-        len[3] = (payload.size and 0xFF).toByte()
-        return len + payload
+        // 4-byte big-endian length prefix + payload
+        val len = IntArray(4)
+        len[0] = payload.size ushr 24 and 0xFF
+        len[1] = payload.size ushr 16 and 0xFF
+        len[2] = payload.size ushr 8 and 0xFF
+        len[3] = payload.size and 0xFF
+        return len.map { it.toByte() }.toByteArray() + payload
     }
 
     private fun readPairingMessage(inStream: java.io.InputStream): ByteArray {
@@ -93,7 +92,7 @@ class AdbPairingClient(
             ((lenBuf[1].toInt() and 0xFF) shl 16) or
             ((lenBuf[2].toInt() and 0xFF) shl 8) or
             (lenBuf[3].toInt() and 0xFF)
-        val payload = ByteArray(len.coerceAtLeast(0).coerceAtMost(1 << 20))
+        val payload = ByteArray(len.coerceIn(0, 1 shl 20))
         readFully(inStream, payload)
         return payload
     }

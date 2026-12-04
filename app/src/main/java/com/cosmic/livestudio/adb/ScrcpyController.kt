@@ -81,7 +81,7 @@ class ScrcpyController(
                         ((lenBuf[2].toInt() and 0xFF) shl 8) or
                         (lenBuf[3].toInt() and 0xFF)
 
-                    val payload = ByteArray(length.coerceAtLeast(0).coerceAtMost(1 << 22))
+                    val payload = ByteArray(length.coerceIn(0, 1 shl 22))
                     readFully(input!!, payload)
 
                     when (packetType) {
@@ -97,7 +97,7 @@ class ScrcpyController(
                 if (isStreaming) {
                     onStateChanged("STREAM_ERROR: ${e.message}")
                     // retry after backoff
-                    kotlinx.coroutines.delay(TimeUnit.SECONDS.toMillis(2).toLong())
+                    delay(TimeUnit.SECONDS.toMillis(2).toLong())
                 }
             } finally {
                 closeQuietly()
@@ -142,7 +142,6 @@ class ScrcpyController(
     }
 
     private fun parseVideoDimensions(payload: ByteArray): Pair<Int, Int> {
-        // scrcpy video frame may carry width/height in first bytes; default fallback
         if (payload.size >= 8) {
             val w = ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF)
             val h = ((payload[2].toInt() and 0xFF) shl 8) or (payload[3].toInt() and 0xFF)
