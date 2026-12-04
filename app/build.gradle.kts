@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    id("com.android.application") version "8.2.0"
+    id("org.jetbrains.kotlin.android") version "1.9.0"
 }
 
 android {
@@ -58,7 +58,7 @@ android {
 }
 
 dependencies {
-    // Compose 1.5.0
+    // Compose 1.5.0 (compatible with Kotlin 1.9.0 + Compose Compiler auto-selected by AGP 8.2.0)
     implementation("androidx.activity:activity-compose:1.6.1")
     implementation("androidx.compose.ui:ui:1.5.0")
     implementation("androidx.compose.ui:ui-graphics:1.5.0")
