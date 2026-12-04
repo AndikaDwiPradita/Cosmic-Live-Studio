@@ -87,7 +87,6 @@ fun MonoInput(
                                 .padding(start = 14.dp, top = 12.dp)
                                 .wrapContentSize()
                                 .zIndex(1f)
-                                .pointerInput(Unit) { }
                         }
                     }
                     innerField()
