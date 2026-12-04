@@ -7,7 +7,7 @@ pluginManagement {
     resolutionStrategy {
         eachPlugin {
             if (requested.id.id == "com.android.application") {
-                useVersion("8.0.0")
+                useVersion("8.4.0")
             }
         }
     }
