@@ -2,7 +2,8 @@ package com.cosmic.livestudio.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.putString
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.FirstSubscribedApi
 import kotlinx.coroutines.flow.Flow
@@ -36,7 +37,7 @@ object HostPreferences {
     val dataStore: androidx.datastore.preferences.core.PreferencesDataStore
         get() = store
 
-    suspend fun saveTrustedHosts(hosts: List<String>) = store.edit { it[KEY_TRUSTED_HOSTS] = hosts.joinToString(",") }
+    suspend fun saveTrustedHosts(hosts: List<String>) = store.edit { it[stringPreferencesKey(KEY_TRUSTED_HOSTS)] = hosts.joinToString(",") }
 
     fun flowTrustedHosts(): Flow<List<String>> =
         store.data.map { prefs ->
@@ -65,7 +66,4 @@ object HostPreferences {
     suspend fun loadRemoteTouch(): Boolean = store.data.first().map { it[booleanPreferencesKey(KEY_REMOTE_TOUCH)] ?: true }.first()
     suspend fun loadTurnOffScreen(): Boolean = store.data.first().map { it[booleanPreferencesKey(KEY_TURN_OFF_SCREEN)] ?: false }.first()
     suspend fun loadForwardAudio(): Boolean = store.data.first().map { it[booleanPreferencesKey(KEY_FORWARD_AUDIO)] ?: true }.first()
-
-    private fun stringPreferencesKey(key: String) = androidx.datastore.preferences.core.stringPreferencesKey(key)
-    private fun booleanPreferencesKey(key: String) = androidx.datastore.preferences.core.booleanPreferencesKey(key)
 }

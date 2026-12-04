@@ -26,7 +26,6 @@ class AdbPairingClient(
 
     init {
         Security.insertProviderAt(BouncyCastleProvider(), 1)
-        Conscrypt.install()
     }
 
     // Pair with the host: perform TLS 1.3 handshake + SPAKE2+ key exchange using the 6-digit code.
