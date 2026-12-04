@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.application") version "8.0.0"
-    id("org.jetbrains.kotlin.android") version "1.8.20"
+    id("com.android.application") version "7.4.2"
+    id("org.jetbrains.kotlin.android") version "1.7.20"
 }
 
 android {
@@ -39,7 +39,7 @@ android {
     }
 
     composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.8"
+        kotlinCompilerExtensionVersion = "1.3.2"
     }
 
     packaging {
@@ -62,17 +62,17 @@ android {
 }
 
 dependencies {
-    // Compose 1.5.0 (compatible with Kotlin 1.8.20 + Compiler 1.5.8)
-    implementation("androidx.activity:activity-compose:1.6.1")
-    implementation("androidx.compose.ui:ui:1.5.0")
-    implementation("androidx.compose.ui:ui-graphics:1.5.0")
-    implementation("androidx.compose.ui:ui-tooling-preview:1.5.0")
-    implementation("androidx.compose.material3:material3:1.2.1")
-    implementation("androidx.compose.runtime:runtime:1.5.0")
-    implementation("androidx.compose.foundation:foundation:1.5.0")
+    // Compose 1.3.0 (compatible with Kotlin 1.7.20 + Compiler 1.3.2)
+    implementation("androidx.activity:activity-compose:1.4.0")
+    implementation("androidx.compose.ui:ui:1.3.0")
+    implementation("androidx.compose.ui:ui-graphics:1.3.0")
+    implementation("androidx.compose.ui:ui-tooling-preview:1.3.0")
+    implementation("androidx.compose.material3:material3:1.1.0")
+    implementation("androidx.compose.runtime:runtime:1.3.0")
+    implementation("androidx.compose.foundation:foundation:1.3.0")
 
     // Lifecycle
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.6.2")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.5.1")
 
     // Conscrypt for TLS 1.3 Wireless Debugging pairing (Android 11+)
     implementation("org.conscrypt:conscrypt-android:2.5.2")
@@ -81,5 +81,5 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
 
-    debugImplementation("androidx.compose.ui:ui-tooling:1.5.0")
+    debugImplementation("androidx.compose.ui:ui-tooling:1.3.0")
 }
