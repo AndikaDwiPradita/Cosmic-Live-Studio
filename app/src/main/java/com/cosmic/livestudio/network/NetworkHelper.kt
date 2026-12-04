@@ -10,7 +10,6 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.awaitClose
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -103,27 +102,5 @@ class NetworkHelper private constructor(private val context: Context) {
             }
         }
         nsdManager.resolveService(info, resolver)
-    }
-
-    // Flow of detected gateway IP (re-emits on network change)
-    fun gatewayIpFlow(): Flow<String?> = callbackFlow {
-        val networkCallback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                super.onAvailable(network)
-                try {
-                    val ip = detectHotspotGatewayIp()
-                    if (ip != null) trySend(ip)
-                } catch (e: Exception) {
-                    close(e)
-                }
-            }
-        }
-        val request = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .build()
-        connectivityManager.registerNetworkCallback(request, networkCallback)
-        awaitClose {
-            connectivityManager.unregisterNetworkCallback(networkCallback)
-        }
     }
 }
