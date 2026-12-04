@@ -57,7 +57,7 @@ android {
     }
 
     lint {
-        disable += "MissingPermission", "InlinedApi", "ObsoleteLintCustomCheck"
+        disable += setOf("MissingPermission", "InlinedApi", "ObsoleteLintCustomCheck")
     }
 }
 
