@@ -54,3 +54,4 @@ CosmicLiveStudio/
 ## UI Reference
 Visual single source of truth: `desain.html` (Monochrome OLED Dark Mode: `#000000`, JetBrains Mono, Inter).
 # retry
+# retry build
