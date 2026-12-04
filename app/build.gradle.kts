@@ -38,6 +38,10 @@ android {
         compose = true
     }
 
+    composeOptions {
+        kotlinCompilerExtensionVersion = "1.5.8"
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -58,10 +62,8 @@ android {
 }
 
 dependencies {
-    // Compose 1.5.0 (compatible with Kotlin 1.8.20 + Compiler 1.5.8)
-    implementation("androidx.activity:activity-compose:1.6.1") {
-        exclude(group = "androidx.compose.runtime", module = "runtime")
-    }
+    // Compose 1.5.0 (compatible with Kotlin 1.9.22 + Compiler 1.5.8)
+    implementation("androidx.activity:activity-compose:1.6.1")
     implementation("androidx.compose.ui:ui:1.5.0")
     implementation("androidx.compose.ui:ui-graphics:1.5.0")
     implementation("androidx.compose.ui:ui-tooling-preview:1.5.0")
