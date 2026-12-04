@@ -1,0 +1,1207 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>MIRROR // ADB — Client-Only Monochrome UI</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            oled: '#000000',
+            surface: '#0A0A0A',
+            surfaceElevated: '#121212',
+          },
+          boxShadow: {
+            'neon-white': '0 0 22px rgba(255, 255, 255, 0.14)',
+            'neon-strong': '0 0 30px rgba(255, 255, 255, 0.24)',
+            'device': '0 28px 80px -15px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.16)',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: #050505;
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.045) 0%, transparent 55%),
+        linear-gradient(to bottom, #070707, #000000);
+      color: #FFFFFF;
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Crisp Monochrome Hairline Borders */
+    .border-hairline {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .border-hairline-b {
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .border-hairline-t {
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    /* Monochrome Range Slider */
+    input[type="range"].mono-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].mono-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      border: 2px solid #000000;
+      box-shadow: 0 0 14px rgba(255, 255, 255, 0.5);
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    input[type="range"].mono-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+      box-shadow: 0 0 22px rgba(255, 255, 255, 0.75);
+    }
+    input[type="range"].mono-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      border: 2px solid #000000;
+      box-shadow: 0 0 14px rgba(255, 255, 255, 0.5);
+      cursor: pointer;
+    }
+
+    /* Pulsing Status Dot */
+    @keyframes pulseGlow {
+      0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+        box-shadow: 0 0 12px rgba(255, 255, 255, 0.9);
+      }
+      50% {
+        opacity: 0.4;
+        transform: scale(0.85);
+        box-shadow: 0 0 4px rgba(255, 255, 255, 0.25);
+      }
+    }
+    .animate-live-dot {
+      animation: pulseGlow 1.6s infinite ease-in-out;
+    }
+
+    /* Subtle Engineering Grid for Stream Canvas */
+    .mirror-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+      background-size: 22px 22px;
+    }
+
+    /* Remote Touch Ripple Effect */
+    @keyframes rippleInject {
+      0% {
+        transform: translate(-50%, -50%) scale(0.25);
+        opacity: 1;
+      }
+      100% {
+        transform: translate(-50%, -50%) scale(2.1);
+        opacity: 0;
+      }
+    }
+    .inject-touch-ring {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      border-radius: 9999px;
+      border: 1.5px solid #FFFFFF;
+      background: rgba(255, 255, 255, 0.14);
+      box-shadow: 0 0 16px rgba(255, 255, 255, 0.6);
+      pointer-events: none;
+      z-index: 40;
+      animation: rippleInject 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Bottom Sheet Slide Animation */
+    @keyframes sheetSlideUp {
+      from {
+        transform: translateY(100%);
+        opacity: 0.4;
+      }
+      to {
+        transform: translateY(0);
+        opacity: 1;
+      }
+    }
+    .animate-sheet-up {
+      animation: sheetSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Mobile Full-Bleed Adaptation */
+    @media (max-width: 480px) {
+      .device-shell {
+        width: 100vw !important;
+        max-width: 100vw !important;
+        height: 100dvh !important;
+        border-radius: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+      }
+      .hardware-buttons, .desktop-caption {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center sm:py-6">
+
+  <!-- Desktop Prototype Context Pill -->
+  <div class="desktop-caption hidden sm:flex items-center gap-2 mb-3 text-[11px] font-mono tracking-widest uppercase text-zinc-500">
+    <span class="w-1.5 h-1.5 rounded-full bg-white/70"></span>
+    <span>HP 2 CLIENT-ONLY PROTOTYPE • ADB OVER WI-FI / SCRCPY</span>
+  </div>
+
+  <!-- Mobile Device Frame Wrapper -->
+  <div class="relative flex items-center justify-center">
+    <!-- Hardware Side Buttons (Desktop Frame Only) -->
+    <div class="hardware-buttons hidden sm:block absolute -right-[3px] top-36 w-[3px] h-12 bg-zinc-700/80 rounded-r"></div>
+    <div class="hardware-buttons hidden sm:block absolute -right-[3px] top-52 w-[3px] h-20 bg-zinc-700/80 rounded-r"></div>
+
+    <!-- Main Mobile Viewport (412px × 844px) -->
+    <main id="mobile-screen" class="device-shell relative w-[412px] max-w-[412px] h-[844px] bg-oled rounded-[42px] shadow-device border border-white/20 overflow-hidden flex flex-col select-none">
+
+      <!-- Android Status Bar -->
+      <header class="relative z-30 flex items-center justify-between px-6 pt-3 pb-2 bg-oled text-[12px] font-mono text-white shrink-0">
+        <span id="status-clock" class="font-medium tracking-tight">03:50</span>
+
+        <!-- Camera Cutout -->
+        <div class="hidden sm:flex items-center justify-center w-4 h-4 rounded-full bg-[#090909] border border-white/10">
+          <div class="w-1.5 h-1.5 rounded-full bg-zinc-800"></div>
+        </div>
+
+        <!-- Network & Battery Indicators -->
+        <div class="flex items-center gap-2 text-white">
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 tracking-wider">WLAN</span>
+          <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+            <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+            <circle cx="12" cy="20" r="1" fill="currentColor"/>
+          </svg>
+          <div class="flex items-center gap-1">
+            <span class="text-[11px] text-zinc-300">91%</span>
+            <div class="w-5 h-2.5 rounded-[3px] border border-white/60 p-[1.5px] flex items-center">
+              <div class="h-full w-[88%] bg-white rounded-[1px]"></div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- ========================================================= -->
+      <!-- 1. TOP HEADER BAR (HP 2 CLIENT-ONLY)                      -->
+      <!-- ========================================================= -->
+      <div id="top-app-header" class="z-20 px-4 pt-1.5 pb-3 bg-oled border-hairline-b shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <!-- Brand Identity -->
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-surfaceElevated border-hairline flex items-center justify-center shrink-0 shadow-neon-white">
+              <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="5" y="2" width="14" height="20" rx="2"/>
+                <path d="M9 7h6"/>
+                <path d="M9 11h4"/>
+                <circle cx="12" cy="18" r="1" fill="currentColor"/>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <h1 class="text-[15px] font-bold tracking-wider text-white leading-none truncate">
+                MIRROR <span class="text-zinc-500 font-normal">//</span> ADB
+              </h1>
+              <p class="text-[9.5px] font-mono text-zinc-400 mt-1 tracking-wider truncate">
+                CLIENT-ONLY • NO APP ON HOST
+              </p>
+            </div>
+          </div>
+
+          <!-- Right Actions: Status Badge + Help (?) Button -->
+          <div class="flex items-center gap-1.5 shrink-0">
+            <div id="global-status-pill" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-surfaceElevated border-hairline transition-all duration-300">
+              <span id="global-status-dot" class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>
+              <span id="global-status-text" class="text-[9.5px] font-mono font-bold tracking-widest text-zinc-400">DISCONNECTED</span>
+            </div>
+
+            <button type="button" onclick="openHelpModal()" aria-label="Setup HP 1 Guide"
+              class="w-8 h-8 rounded-full bg-surfaceElevated hover:bg-white hover:text-black border-hairline text-white font-mono text-[13px] font-bold flex items-center justify-center transition active:scale-95">
+              ?
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 2. MAIN SETUP VIEW (CONNECT & CONFIGURE HP 2 CLIENT)      -->
+      <!-- ========================================================= -->
+      <section id="view-setup" class="flex-1 overflow-y-auto no-scrollbar px-4 pt-3.5 pb-24 space-y-3.5">
+
+        <!-- Hotspot Gateway Auto-Detect Card -->
+        <div class="rounded-2xl bg-surface border-hairline p-3.5 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 mb-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-white animate-live-dot"></span>
+              <span class="text-[9.5px] font-mono uppercase tracking-widest text-zinc-400">HOTSPOT GATEWAY DETECTED</span>
+            </div>
+            <div class="text-[13.5px] font-mono font-bold text-white tracking-tight truncate">
+              HOTSPOT GATEWAY: 192.168.43.1
+            </div>
+          </div>
+
+          <button type="button" onclick="useDetectedGatewayIp()"
+            class="shrink-0 px-3 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 font-mono text-[10.5px] font-bold tracking-wider uppercase shadow-neon-white active:scale-95 transition">
+            USE IP
+          </button>
+        </div>
+
+        <!-- Trusted / Saved Hosts Strip -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5 px-0.5">
+            <span class="text-[9.5px] font-mono uppercase tracking-widest text-zinc-500">TRUSTED / SAVED HOSTS</span>
+            <span class="text-[9.5px] font-mono text-zinc-600">TAP TO FILL</span>
+          </div>
+          <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            <button type="button" data-host-ip="192.168.43.1" onclick="selectSavedHost('192.168.43.1', this)"
+              class="saved-host-chip shrink-0 px-3 py-2 rounded-xl bg-white text-black font-mono text-[11px] font-semibold border border-white transition">
+              HP 1 (Hotspot) • 192.168.43.1
+            </button>
+            <button type="button" data-host-ip="192.168.1.14" onclick="selectSavedHost('192.168.1.14', this)"
+              class="saved-host-chip shrink-0 px-3 py-2 rounded-xl bg-surface text-zinc-300 hover:text-white font-mono text-[11px] border-hairline transition">
+              HP 1 (Wi-Fi) • 192.168.1.14
+            </button>
+          </div>
+        </div>
+
+        <!-- SECTION A: Wireless Debugging Pairing (First-Time TLS/SPAKE2 Auth) -->
+        <div class="rounded-2xl bg-surface border-hairline p-4 space-y-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-mono uppercase tracking-widest text-zinc-400">SECTION A • FIRST-TIME AUTH</div>
+              <h2 class="text-[13px] font-semibold text-white mt-0.5">Wireless Debugging Pairing</h2>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <span id="pairing-status-pill"
+                class="px-2.5 py-1 rounded-full bg-oled border-hairline text-[10px] font-mono font-bold tracking-wider text-zinc-400 transition-all">
+                UNPAIRED
+              </span>
+              <button type="button" onclick="togglePairingCollapse()" aria-label="Collapse Pairing Section"
+                class="w-7 h-7 rounded-lg bg-oled border-hairline text-zinc-400 hover:text-white flex items-center justify-center transition">
+                <svg id="pairing-chevron" class="w-3.5 h-3.5 transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <polyline points="18 15 12 9 6 15"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Pairing Inputs Body -->
+          <div id="pairing-body" class="space-y-3 pt-0.5">
+            <!-- Host IP Address -->
+            <div>
+              <label for="pairing-ip-input" class="block text-[10px] font-mono text-zinc-400 uppercase tracking-wider mb-1">
+                HOST IP ADDRESS
+              </label>
+              <input id="pairing-ip-input" type="text" value="192.168.43.1" oninput="syncIpInputs(this.value)"
+                class="w-full bg-oled border-hairline focus:border-white rounded-xl px-3.5 py-2.5 text-[14px] font-mono font-semibold text-white outline-none transition" />
+            </div>
+
+            <!-- Pairing Port (5-digit) & 6-Digit Pairing Code -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label for="pairing-port-input" class="block text-[10px] font-mono text-zinc-400 uppercase tracking-wider mb-1">
+                  PAIRING PORT (5-DIGIT)
+                </label>
+                <input id="pairing-port-input" type="text" maxlength="5" value="37842" placeholder="37842"
+                  class="w-full bg-oled border-hairline focus:border-white rounded-xl px-3.5 py-2.5 text-[14px] font-mono font-semibold text-white tracking-wider outline-none transition" />
+              </div>
+
+              <div>
+                <label for="pairing-code-input" class="block text-[10px] font-mono text-zinc-400 uppercase tracking-wider mb-1">
+                  PAIRING CODE (6-DIGIT)
+                </label>
+                <input id="pairing-code-input" type="text" maxlength="6" value="482915" placeholder="482915"
+                  class="w-full bg-oled border-hairline focus:border-white rounded-xl px-3.5 py-2.5 text-[14px] font-mono font-bold text-white tracking-[0.18em] text-center outline-none transition" />
+              </div>
+            </div>
+
+            <!-- Pair Action Button -->
+            <button id="btn-pair-host" type="button" onclick="pairWithHost()"
+              class="w-full py-2.5 px-4 rounded-xl bg-surfaceElevated hover:bg-zinc-800 border border-white/25 text-white font-mono text-[11px] font-bold tracking-wider uppercase flex items-center justify-center gap-2 transition active:scale-[0.99]">
+              <svg id="pair-btn-icon" class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+              <span id="pair-btn-text">PAIR WITH HP 1</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- SECTION B: ADB Stream Session & scrcpy Options -->
+        <div class="rounded-2xl bg-surface border-hairline p-4 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-[10px] font-mono uppercase tracking-widest text-zinc-400">SECTION B • SCRCPY ENGINE</div>
+              <h2 class="text-[13px] font-semibold text-white mt-0.5">ADB Stream Session</h2>
+            </div>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-oled border-hairline text-zinc-400">H.264 / AVC</span>
+          </div>
+
+          <!-- Connect Port Input (Main Wireless Debugging Port) -->
+          <div class="grid grid-cols-12 gap-2.5 items-end">
+            <div class="col-span-7">
+              <label class="block text-[10px] font-mono text-zinc-400 uppercase tracking-wider mb-1">
+                TARGET ADB ENDPOINT
+              </label>
+              <div id="target-ip-readonly" class="w-full bg-oled/70 border-hairline rounded-xl px-3.5 py-2.5 text-[13px] font-mono font-semibold text-zinc-300 truncate">
+                192.168.43.1
+              </div>
+            </div>
+            <div class="col-span-5">
+              <label for="connect-port-input" class="block text-[10px] font-mono text-zinc-400 uppercase tracking-wider mb-1">
+                CONNECT PORT
+              </label>
+              <input id="connect-port-input" type="text" maxlength="5" value="41295" placeholder="41295"
+                class="w-full bg-oled border-hairline focus:border-white rounded-xl px-3 py-2.5 text-[14px] font-mono font-bold text-white text-center tracking-wider outline-none transition" />
+            </div>
+          </div>
+
+          <!-- Max Resolution Selector Pills -->
+          <div>
+            <div class="flex items-center justify-between text-[11px] text-zinc-400 mb-1.5">
+              <span>Max Resolution</span>
+              <span id="res-sub-label" class="font-mono text-[10px] text-zinc-500">1920 × 1080</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-oled border-hairline">
+              <button type="button" data-res="720P" onclick="setResolution('720P')"
+                class="res-pill py-2 rounded-lg text-[11px] font-mono font-semibold transition text-zinc-500 hover:text-white">
+                720P
+              </button>
+              <button type="button" data-res="1080P" onclick="setResolution('1080P')"
+                class="res-pill py-2 rounded-lg text-[11px] font-mono font-semibold transition bg-white text-black shadow-neon-white">
+                1080P
+              </button>
+              <button type="button" data-res="NATIVE" onclick="setResolution('NATIVE')"
+                class="res-pill py-2 rounded-lg text-[11px] font-mono font-semibold transition text-zinc-500 hover:text-white">
+                NATIVE
+              </button>
+            </div>
+          </div>
+
+          <!-- Frame Rate Selector Pills -->
+          <div>
+            <div class="flex items-center justify-between text-[11px] text-zinc-400 mb-1.5">
+              <span>Frame Rate</span>
+              <span class="font-mono text-[10px] text-zinc-500">SCRCPY --MAX-FPS</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-oled border-hairline">
+              <button type="button" data-fps="30" onclick="setFps(30)"
+                class="fps-pill py-2 rounded-lg text-[11px] font-mono font-semibold transition text-zinc-500 hover:text-white">
+                30 FPS
+              </button>
+              <button type="button" data-fps="60" onclick="setFps(60)"
+                class="fps-pill py-2 rounded-lg text-[11px] font-mono font-semibold transition bg-white text-black shadow-neon-white">
+                60 FPS
+              </button>
+            </div>
+          </div>
+
+          <!-- Video Bitrate Slider (2 Mbps to 16 Mbps, Default 8 Mbps) -->
+          <div class="pt-0.5">
+            <div class="flex items-center justify-between mb-2">
+              <label for="bitrate-slider" class="text-[11px] text-zinc-300">Video Bitrate</label>
+              <span id="bitrate-readout" class="text-[11.5px] font-mono font-bold text-white bg-oled px-2 py-0.5 rounded border-hairline">
+                8.0 Mbps
+              </span>
+            </div>
+            <input id="bitrate-slider" type="range" min="2" max="16" step="0.5" value="8" oninput="updateBitrate(this.value)" class="mono-slider" />
+            <div class="flex justify-between text-[9px] font-mono text-zinc-600 mt-1.5">
+              <span>2 Mbps</span>
+              <span>8 Mbps (DEFAULT)</span>
+              <span>16 Mbps</span>
+            </div>
+          </div>
+
+          <!-- scrcpy Feature Switches -->
+          <div class="pt-2.5 border-hairline-t space-y-3">
+            <!-- Toggle 1: Remote Touch Control (ON by default) -->
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-[12px] font-medium text-white">Remote Touch Control</div>
+                <div class="text-[10px] text-zinc-500">Kendalikan layar HP 1 langsung dari HP 2</div>
+              </div>
+              <button id="switch-remote-touch" type="button" role="switch" aria-checked="true" onclick="toggleFeatureSwitch('remoteTouch', this)"
+                class="relative w-11 h-6 rounded-full bg-white shadow-neon-white transition-colors duration-200 p-0.5 shrink-0">
+                <span class="switch-knob block w-5 h-5 rounded-full bg-black transition-transform duration-200 translate-x-5"></span>
+              </button>
+            </div>
+
+            <!-- Toggle 2: Turn Off HP 1 Screen (OFF by default) -->
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-[12px] font-medium text-white">Turn Off HP 1 Screen</div>
+                <div class="text-[10px] text-zinc-500">Hemat baterai HP 1 (layar fisik mati saat mirror)</div>
+              </div>
+              <button id="switch-host-screen-off" type="button" role="switch" aria-checked="false" onclick="toggleFeatureSwitch('turnOffHostScreen', this)"
+                class="relative w-11 h-6 rounded-full bg-zinc-800 border border-white/15 transition-colors duration-200 p-0.5 shrink-0">
+                <span class="switch-knob block w-5 h-5 rounded-full bg-zinc-400 transition-transform duration-200 translate-x-0"></span>
+              </button>
+            </div>
+
+            <!-- Toggle 3: Forward Internal Audio (ON by default) -->
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-[12px] font-medium text-white">Forward Internal Audio</div>
+                <div class="text-[10px] text-zinc-500">Teruskan audio internal Android 11+ ke HP 2</div>
+              </div>
+              <button id="switch-forward-audio" type="button" role="switch" aria-checked="true" onclick="toggleFeatureSwitch('forwardAudio', this)"
+                class="relative w-11 h-6 rounded-full bg-white shadow-neon-white transition-colors duration-200 p-0.5 shrink-0">
+                <span class="switch-knob block w-5 h-5 rounded-full bg-black transition-transform duration-200 translate-x-5"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sticky Bottom Primary CTA Button -->
+      <div id="setup-cta-bar" class="absolute bottom-5 inset-x-0 z-20 px-4 pt-3 pb-2 bg-gradient-to-t from-oled via-oled to-transparent">
+        <button type="button" onclick="startScrcpySession()"
+          class="w-full py-3.5 px-4 rounded-2xl bg-white text-black hover:bg-zinc-100 font-mono text-[11.5px] font-bold tracking-wider uppercase shadow-neon-strong active:scale-[0.99] transition-all flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <polygon points="5 3 19 12 5 21 5 3"/>
+          </svg>
+          <span>PUSH SERVER &amp; START MIRROR</span>
+        </button>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- 3. LIVE MIRROR VIEWPORT (FULL-SCREEN STREAM & TOUCH)      -->
+      <!-- ========================================================= -->
+      <section id="view-mirror-viewport" class="hidden relative flex-1 bg-oled overflow-hidden flex flex-col items-center justify-center">
+
+        <!-- Outer Canvas Backdrop (Tap outside phone frame to toggle HUD) -->
+        <div id="mirror-outer-canvas" onclick="toggleHudVisibility()"
+          class="relative w-full h-full flex items-center justify-center bg-black mirror-grid-bg p-3 overflow-hidden cursor-pointer">
+
+          <!-- Simulated HP 1 Mirrored Screen -->
+          <div id="mirrored-hp1-device" onclick="handleMirroredScreenTap(event)"
+            class="relative w-[274px] h-[565px] rounded-[28px] bg-[#080808] border border-white/30 shadow-neon-strong flex flex-col justify-between p-4 transition-all duration-300 overflow-hidden">
+
+            <!-- Simulated HP 1 Top Status & Power-Save Indicator -->
+            <div class="flex items-center justify-between text-[10px] font-mono text-zinc-400 border-hairline-b pb-2">
+              <span class="flex items-center gap-1.5 text-white font-semibold">
+                <span class="w-1.5 h-1.5 rounded-full bg-white animate-live-dot"></span>
+                HP 1 • ANDROID 14
+              </span>
+              <span id="host-oled-state-badge" class="text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-zinc-300">
+                OLED: ON
+              </span>
+            </div>
+
+            <!-- Simulated HP 1 Interactive Screen Content -->
+            <div id="hp1-screen-content" class="my-auto space-y-3">
+
+              <!-- Home / Clock & ADB Stream Widget -->
+              <div class="rounded-2xl bg-surfaceElevated border-hairline p-3.5 text-center">
+                <div id="hp1-active-app-label" class="text-[9px] font-mono text-zinc-400 uppercase tracking-widest">
+                  HP 1 LAUNCHER • SCRCPY-SERVER
+                </div>
+                <div id="hp1-mirrored-clock" class="text-[30px] font-mono font-bold text-white tracking-tight mt-0.5">
+                  03:50:12
+                </div>
+                <div id="hp1-host-endpoint" class="text-[10px] font-mono text-zinc-500 mt-0.5">
+                  ADB TCP • 192.168.43.1:41295
+                </div>
+              </div>
+
+              <!-- Interactive Mock App Grid on HP 1 (Tap to test Remote Touch!) -->
+              <div class="grid grid-cols-3 gap-2">
+                <button type="button" onclick="triggerMockAppOnHp1(event, 'CAMERA')"
+                  class="py-3 rounded-xl bg-surface border-hairline hover:border-white/50 flex flex-col items-center justify-center gap-1 transition active:scale-95">
+                  <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                    <circle cx="12" cy="13" r="4"/>
+                  </svg>
+                  <span class="text-[9px] font-mono text-zinc-300">CAM</span>
+                </button>
+
+                <button type="button" onclick="triggerMockAppOnHp1(event, 'FILES')"
+                  class="py-3 rounded-xl bg-surface border-hairline hover:border-white/50 flex flex-col items-center justify-center gap-1 transition active:scale-95">
+                  <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                  </svg>
+                  <span class="text-[9px] font-mono text-zinc-300">FILES</span>
+                </button>
+
+                <button type="button" onclick="triggerMockAppOnHp1(event, 'SETTINGS')"
+                  class="py-3 rounded-xl bg-surface border-hairline hover:border-white/50 flex flex-col items-center justify-center gap-1 transition active:scale-95">
+                  <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                  </svg>
+                  <span class="text-[9px] font-mono text-zinc-300">DEBUG</span>
+                </button>
+              </div>
+
+              <!-- Live H.264 Bitstream & Audio Activity Card -->
+              <div class="rounded-2xl bg-surface border-hairline p-3">
+                <div class="flex items-center justify-between text-[9px] font-mono text-zinc-400 mb-2">
+                  <span>H.264 HARDWARE DECODER</span>
+                  <span id="mirror-frame-counter" class="text-white">FRM #00240</span>
+                </div>
+                <div class="h-10 flex items-end justify-between gap-1 px-0.5">
+                  <div class="wave-bar w-full bg-white/80 rounded-t transition-all duration-150" style="height: 40%"></div>
+                  <div class="wave-bar w-full bg-white/60 rounded-t transition-all duration-150" style="height: 75%"></div>
+                  <div class="wave-bar w-full bg-white rounded-t transition-all duration-150" style="height: 90%"></div>
+                  <div class="wave-bar w-full bg-white/70 rounded-t transition-all duration-150" style="height: 45%"></div>
+                  <div class="wave-bar w-full bg-white/90 rounded-t transition-all duration-150" style="height: 82%"></div>
+                  <div class="wave-bar w-full bg-white/50 rounded-t transition-all duration-150" style="height: 30%"></div>
+                  <div class="wave-bar w-full bg-white rounded-t transition-all duration-150" style="height: 92%"></div>
+                  <div class="wave-bar w-full bg-white/75 rounded-t transition-all duration-150" style="height: 60%"></div>
+                  <div class="wave-bar w-full bg-white/85 rounded-t transition-all duration-150" style="height: 78%"></div>
+                  <div class="wave-bar w-full bg-white/45 rounded-t transition-all duration-150" style="height: 35%"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Simulated HP 1 Bottom System Hint -->
+            <div class="flex items-center justify-between text-[9px] font-mono text-zinc-500 border-hairline-t pt-2">
+              <span id="hp1-touch-hint">TAP SCREEN TO INJECT TOUCH</span>
+              <span class="text-white">SYNC OK</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtle Injected Touch Coordinate Telemetry Toast -->
+        <div id="inject-touch-toast"
+          class="pointer-events-none opacity-0 transition-opacity duration-200 absolute top-16 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-full bg-black/90 border border-white/30 text-[10px] font-mono font-semibold text-white tracking-wider shadow-neon-white whitespace-nowrap">
+          INJECT_TOUCH • X: 214 Y: 460
+        </div>
+
+        <!-- Floating Top Translucent Dark Glass HUD Pill -->
+        <div id="mirror-hud-top"
+          class="absolute top-3 inset-x-3 z-30 flex items-center justify-between gap-2 px-3 py-2 rounded-full bg-black/80 backdrop-blur-md border border-white/20 shadow-neon-white transition-all duration-300">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-white animate-live-dot shrink-0"></span>
+            <span id="hud-telemetry-text" class="text-[10px] font-mono font-semibold text-zinc-100 tracking-tight truncate">
+              1080P • 60 FPS • 8.0 Mbps • 12ms
+            </span>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="toggleHudVisibility()" title="Hide/Show HUD"
+              class="w-7 h-7 rounded-full bg-surfaceElevated border-hairline text-zinc-300 hover:text-white flex items-center justify-center transition">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+
+            <button type="button" onclick="disconnectMirror()"
+              class="px-3 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 font-mono text-[10px] font-bold tracking-wider uppercase transition active:scale-95">
+              DISCONNECT
+            </button>
+          </div>
+        </div>
+
+        <!-- Floating Bottom Dock: Android System Nav + Quick Toggle Pills -->
+        <div id="mirror-hud-bottom"
+          class="absolute bottom-6 inset-x-3 z-30 p-2.5 rounded-2xl bg-black/85 backdrop-blur-md border border-white/20 shadow-neon-strong space-y-2 transition-all duration-300">
+
+          <!-- Row 1: Android System Navigation Keyevents sent to HP 1 -->
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" onclick="sendAdbNavKey('BACK', '◁ KEYEVENT_BACK')"
+              class="py-2 px-2 rounded-xl bg-surfaceElevated hover:bg-zinc-800 border-hairline text-white font-mono text-[10.5px] font-semibold tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition">
+              <span class="text-[12px]">◁</span>
+              <span>BACK</span>
+            </button>
+
+            <button type="button" onclick="sendAdbNavKey('HOME', '○ KEYEVENT_HOME')"
+              class="py-2 px-2 rounded-xl bg-surfaceElevated hover:bg-zinc-800 border-hairline text-white font-mono text-[10.5px] font-semibold tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition">
+              <span class="text-[12px]">○</span>
+              <span>HOME</span>
+            </button>
+
+            <button type="button" onclick="sendAdbNavKey('RECENTS', '□ KEYEVENT_APP_SWITCH')"
+              class="py-2 px-2 rounded-xl bg-surfaceElevated hover:bg-zinc-800 border-hairline text-white font-mono text-[10.5px] font-semibold tracking-wider flex items-center justify-center gap-1.5 active:scale-95 transition">
+              <span class="text-[12px]">□</span>
+              <span>RECENTS</span>
+            </button>
+          </div>
+
+          <!-- Row 2: Quick Toggle Pills (TOUCH: ON/OFF, HOST SCREEN: ON/OFF, FIT / FILL) -->
+          <div class="grid grid-cols-3 gap-1.5">
+            <button id="dock-touch-pill" type="button" onclick="toggleDockTouch()"
+              class="py-1.5 px-1.5 rounded-lg bg-white text-black font-mono text-[9.5px] font-bold tracking-tight text-center transition active:scale-95">
+              TOUCH: ON
+            </button>
+
+            <button id="dock-host-screen-pill" type="button" onclick="toggleDockHostScreen()"
+              class="py-1.5 px-1.5 rounded-lg bg-surfaceElevated border-hairline text-zinc-300 font-mono text-[9.5px] font-semibold tracking-tight text-center transition active:scale-95">
+              HOST SCREEN: ON
+            </button>
+
+            <button id="dock-fit-pill" type="button" onclick="toggleDockFitFill()"
+              class="py-1.5 px-1.5 rounded-lg bg-surfaceElevated border-hairline text-white font-mono text-[9.5px] font-semibold tracking-tight text-center transition active:scale-95">
+              FIT / FILL: FIT
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- TERMINAL / SCRCPY PUSH PROGRESS OVERLAY                   -->
+      <!-- ========================================================= -->
+      <div id="scrcpy-terminal-overlay" class="hidden absolute inset-0 z-50 bg-black/92 backdrop-blur-md flex flex-col justify-center p-5">
+        <div class="rounded-2xl bg-surface border border-white/25 shadow-neon-strong p-4 space-y-3.5">
+          <div class="flex items-center justify-between border-hairline-b pb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-white animate-live-dot"></span>
+              <span class="text-[10.5px] font-mono font-bold tracking-widest uppercase text-white">ADB SCRCPY BOOTSTRAP</span>
+            </div>
+            <span class="text-[10px] font-mono text-zinc-500">LOCAL BINARY</span>
+          </div>
+
+          <div class="space-y-2.5 font-mono text-[11px] leading-relaxed">
+            <div id="term-step-1" class="text-white flex items-start gap-2">
+              <span class="text-zinc-500">&gt;</span>
+              <span id="term-step-1-text">[1/3] Connecting ADB TCP to 192.168.43.1:41295...</span>
+            </div>
+            <div id="term-step-2" class="hidden text-white flex items-start gap-2">
+              <span class="text-zinc-500">&gt;</span>
+              <span>[2/3] Pushing scrcpy-server.jar (64 KB) to /data/local/tmp...</span>
+            </div>
+            <div id="term-step-3" class="hidden text-white flex items-start gap-2">
+              <span class="text-zinc-500">&gt;</span>
+              <span>[3/3] Starting H.264 hardware decoder...</span>
+            </div>
+          </div>
+
+          <!-- Minimal Monochrome Progress Bar -->
+          <div class="w-full h-1.5 rounded-full bg-oled border-hairline overflow-hidden">
+            <div id="term-progress-bar" class="h-full w-1/3 bg-white transition-all duration-500 ease-out"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================================= -->
+      <!-- HELP BOTTOM-SHEET MODAL: "Setup HP 1 (Tanpa Aplikasi)"    -->
+      <!-- ========================================================= -->
+      <div id="help-modal-backdrop" onclick="closeHelpModal(event)"
+        class="hidden absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end">
+        <div onclick="event.stopPropagation()"
+          class="animate-sheet-up w-full rounded-t-[28px] bg-surface border-t border-white/25 shadow-neon-strong p-5 pb-8 space-y-4">
+
+          <!-- Drag Handle -->
+          <div class="w-10 h-1 rounded-full bg-white/25 mx-auto"></div>
+
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-[9.5px] font-mono uppercase tracking-widest text-zinc-400">ANDROID 11+ WIRELESS ADB</div>
+              <h2 class="text-[16px] font-bold text-white mt-0.5">Setup HP 1 (Tanpa Aplikasi)</h2>
+            </div>
+            <button type="button" onclick="closeHelpModal()"
+              class="w-8 h-8 rounded-full bg-oled border-hairline text-zinc-400 hover:text-white flex items-center justify-center font-mono text-xs">
+              ✕
+            </button>
+          </div>
+
+          <p class="text-[11.5px] text-zinc-400 leading-relaxed">
+            HP 1 tidak perlu menginstal aplikasi apa pun. Cukup ikuti 3 langkah berikut di HP 1 sebelum menghubungkan dari HP 2:
+          </p>
+
+          <!-- 3 Numbered Steps -->
+          <div class="space-y-2.5">
+            <div class="rounded-xl bg-oled border-hairline p-3 flex items-start gap-3">
+              <span class="w-6 h-6 rounded-lg bg-white text-black font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+              <div class="text-[12px] text-zinc-200 leading-snug">
+                Aktifkan <strong class="text-white">Hotspot HP 1</strong> atau sambungkan kedua HP ke jaringan <strong class="text-white">Wi-Fi yang sama</strong>.
+              </div>
+            </div>
+
+            <div class="rounded-xl bg-oled border-hairline p-3 flex items-start gap-3">
+              <span class="w-6 h-6 rounded-lg bg-white text-black font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+              <div class="text-[12px] text-zinc-200 leading-snug">
+                Buka <strong class="text-white">Opsi Pengembang</strong> &gt; aktifkan <strong class="text-white">Proses Debug Nirkabel (Wireless Debugging)</strong>.
+              </div>
+            </div>
+
+            <div class="rounded-xl bg-oled border-hairline p-3 flex items-start gap-3">
+              <span class="w-6 h-6 rounded-lg bg-white text-black font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
+              <div class="text-[12px] text-zinc-200 leading-snug">
+                Ketuk <em>"Pasangkan perangkat dengan kode"</em> di HP 1, lalu masukkan <strong class="text-white">IP, Port, dan Kode Pairing</strong> di HP 2.
+              </div>
+            </div>
+          </div>
+
+          <button type="button" onclick="closeHelpModal()"
+            class="w-full py-3 rounded-xl bg-white text-black font-mono text-[11px] font-bold tracking-widest uppercase">
+            MENGERTI
+          </button>
+        </div>
+      </div>
+
+      <!-- General Subtle Monochrome Toast -->
+      <div id="global-toast"
+        class="pointer-events-none opacity-0 translate-y-2 transition-all duration-200 absolute top-16 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-white text-black font-mono text-[10.5px] font-bold tracking-wide shadow-neon-strong whitespace-nowrap">
+        READY
+      </div>
+
+      <!-- Android Bottom Gesture Handle -->
+      <div class="relative z-30 h-5 bg-oled flex items-center justify-center shrink-0">
+        <div class="w-32 h-1 rounded-full bg-white/30"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Application Logic -->
+  <script>
+    const state = {
+      ip: '192.168.43.1',
+      pairingPort: '37842',
+      pairingCode: '482915',
+      connectPort: '41295',
+      isPaired: false,
+      isPairingCollapsed: false,
+      isStreaming: false,
+      resolution: '1080P',
+      fps: 60,
+      bitrate: 8.0,
+      remoteTouch: true,
+      turnOffHostScreen: false,
+      forwardAudio: true,
+      hudVisible: true,
+      fitMode: 'FIT', // 'FIT' | 'FILL'
+      frameCounter: 240
+    };
+
+    let streamLoopTimer = null;
+    let toastTimer = null;
+    let injectToastTimer = null;
+
+    // Live Android Clock Updater
+    function updateClocks() {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const ss = String(now.getSeconds()).padStart(2, '0');
+      document.getElementById('status-clock').textContent = `${hh}:${mm}`;
+      const hp1Clock = document.getElementById('hp1-mirrored-clock');
+      if (hp1Clock) {
+        hp1Clock.textContent = `${hh}:${mm}:${ss}`;
+      }
+    }
+    setInterval(updateClocks, 1000);
+    updateClocks();
+
+    function showToast(msg) {
+      const toast = document.getElementById('global-toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0', 'translate-y-2');
+      toast.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100', 'translate-y-0');
+        toast.classList.add('opacity-0', 'translate-y-2');
+      }, 1800);
+    }
+
+    // Update Top Header Status Badge ("DISCONNECTED", "PAIRED", or "STREAMING")
+    function refreshGlobalStatusBadge() {
+      const pill = document.getElementById('global-status-pill');
+      const dot = document.getElementById('global-status-dot');
+      const text = document.getElementById('global-status-text');
+
+      if (state.isStreaming) {
+        pill.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white text-black shadow-neon-white transition-all duration-300';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-black animate-live-dot';
+        text.className = 'text-[9.5px] font-mono font-bold tracking-widest text-black';
+        text.textContent = 'STREAMING';
+      } else if (state.isPaired) {
+        pill.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-surfaceElevated border border-white/35 shadow-neon-white transition-all duration-300';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-white';
+        text.className = 'text-[9.5px] font-mono font-bold tracking-widest text-white';
+        text.textContent = 'PAIRED';
+      } else {
+        pill.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-surfaceElevated border-hairline transition-all duration-300';
+        dot.className = 'w-1.5 h-1.5 rounded-full bg-zinc-500';
+        text.className = 'text-[9.5px] font-mono font-bold tracking-widest text-zinc-400';
+        text.textContent = 'DISCONNECTED';
+      }
+    }
+
+    // Help Bottom-Sheet Modal
+    function openHelpModal() {
+      document.getElementById('help-modal-backdrop').classList.remove('hidden');
+    }
+    function closeHelpModal() {
+      document.getElementById('help-modal-backdrop').classList.add('hidden');
+    }
+
+    // Sync IP across Pairing input, Target readout, and Saved Host chips
+    function syncIpInputs(newIp) {
+      const cleanIp = newIp.trim();
+      state.ip = cleanIp || '192.168.43.1';
+      document.getElementById('pairing-ip-input').value = cleanIp;
+      document.getElementById('target-ip-readonly').textContent = state.ip;
+
+      document.querySelectorAll('.saved-host-chip').forEach(chip => {
+        if (chip.dataset.hostIp === state.ip) {
+          chip.className = 'saved-host-chip shrink-0 px-3 py-2 rounded-xl bg-white text-black font-mono text-[11px] font-semibold border border-white transition';
+        } else {
+          chip.className = 'saved-host-chip shrink-0 px-3 py-2 rounded-xl bg-surface text-zinc-300 hover:text-white font-mono text-[11px] border-hairline transition';
+        }
+      });
+    }
+
+    function useDetectedGatewayIp() {
+      syncIpInputs('192.168.43.1');
+      showToast('GATEWAY IP 192.168.43.1 APPLIED');
+    }
+
+    function selectSavedHost(ip) {
+      syncIpInputs(ip);
+      showToast(`SELECTED HOST ${ip}`);
+    }
+
+    // Section A: Collapsible Toggle & ADB RSA Key Pairing Simulation
+    function togglePairingCollapse() {
+      state.isPairingCollapsed = !state.isPairingCollapsed;
+      const body = document.getElementById('pairing-body');
+      const chevron = document.getElementById('pairing-chevron');
+      if (state.isPairingCollapsed) {
+        body.classList.add('hidden');
+        chevron.style.transform = 'rotate(180deg)';
+      } else {
+        body.classList.remove('hidden');
+        chevron.style.transform = 'rotate(0deg)';
+      }
+    }
+
+    function pairWithHost() {
+      const btnText = document.getElementById('pair-btn-text');
+      const btn = document.getElementById('btn-pair-host');
+      const pill = document.getElementById('pairing-status-pill');
+
+      btn.disabled = true;
+      btnText.textContent = 'EXCHANGING ADB RSA KEYS...';
+
+      setTimeout(() => {
+        state.isPaired = true;
+        btn.disabled = false;
+        btnText.textContent = 'RE-PAIR WITH HP 1';
+
+        pill.textContent = 'PAIRED ✓';
+        pill.className = 'px-2.5 py-1 rounded-full bg-white text-black text-[10px] font-mono font-bold tracking-wider shadow-neon-white transition-all';
+
+        refreshGlobalStatusBadge();
+        showToast('ADB RSA KEY PAIRED WITH HP 1 ✓');
+      }, 850);
+    }
+
+    // Section B: Stream & scrcpy Options
+    function setResolution(res) {
+      state.resolution = res;
+      const map = { '720P': '1280 × 720', '1080P': '1920 × 1080', 'NATIVE': '2400 × 1080' };
+      document.getElementById('res-sub-label').textContent = map[res];
+      document.querySelectorAll('.res-pill').forEach(btn => {
+        btn.className = btn.dataset.res === res
+          ? 'res-pill py-2 rounded-lg text-[11px] font-mono font-semibold transition bg-white text-black shadow-neon-white'
+          : 'res-pill py-2 rounded-lg text-[11px] font-mono font-semibold transition text-zinc-500 hover:text-white';
+      });
+    }
+
+    function setFps(fps) {
+      state.fps = fps;
+      document.querySelectorAll('.fps-pill').forEach(btn => {
+        btn.className = Number(btn.dataset.fps) === fps
+          ? 'fps-pill py-2 rounded-lg text-[11px] font-mono font-semibold transition bg-white text-black shadow-neon-white'
+          : 'fps-pill py-2 rounded-lg text-[11px] font-mono font-semibold transition text-zinc-500 hover:text-white';
+      });
+    }
+
+    function updateBitrate(val) {
+      state.bitrate = parseFloat(val);
+      document.getElementById('bitrate-readout').textContent = `${state.bitrate.toFixed(1)} Mbps`;
+    }
+
+    function applySwitchVisual(btn, isOn) {
+      btn.setAttribute('aria-checked', String(isOn));
+      const knob = btn.querySelector('.switch-knob');
+      if (isOn) {
+        btn.className = 'relative w-11 h-6 rounded-full bg-white shadow-neon-white transition-colors duration-200 p-0.5 shrink-0';
+        knob.className = 'switch-knob block w-5 h-5 rounded-full bg-black transition-transform duration-200 translate-x-5';
+      } else {
+        btn.className = 'relative w-11 h-6 rounded-full bg-zinc-800 border border-white/15 transition-colors duration-200 p-0.5 shrink-0';
+        knob.className = 'switch-knob block w-5 h-5 rounded-full bg-zinc-400 transition-transform duration-200 translate-x-0';
+      }
+    }
+
+    function toggleFeatureSwitch(key, btn) {
+      state[key] = !state[key];
+      applySwitchVisual(btn, state[key]);
+    }
+
+    // Push Server & Start Mirror (3-Step Terminal Bootstrap -> Live Viewport)
+    function startScrcpySession() {
+      const connectPort = document.getElementById('connect-port-input').value.trim() || '41295';
+      state.connectPort = connectPort;
+      const endpoint = `${state.ip}:${connectPort}`;
+
+      const overlay = document.getElementById('scrcpy-terminal-overlay');
+      const step1Text = document.getElementById('term-step-1-text');
+      const step2 = document.getElementById('term-step-2');
+      const step3 = document.getElementById('term-step-3');
+      const progress = document.getElementById('term-progress-bar');
+
+      step1Text.textContent = `[1/3] Connecting ADB TCP to ${endpoint}...`;
+      step2.classList.add('hidden');
+      step3.classList.add('hidden');
+      progress.style.width = '30%';
+      overlay.classList.remove('hidden');
+
+      setTimeout(() => {
+        step2.classList.remove('hidden');
+        progress.style.width = '68%';
+      }, 480);
+
+      setTimeout(() => {
+        step3.classList.remove('hidden');
+        progress.style.width = '100%';
+      }, 980);
+
+      setTimeout(() => {
+        overlay.classList.add('hidden');
+        enterLiveMirrorViewport(endpoint);
+      }, 1520);
+    }
+
+    function enterLiveMirrorViewport(endpoint) {
+      state.isStreaming = true;
+      state.hudVisible = true;
+      refreshGlobalStatusBadge();
+
+      // Sync Live Mirror UI with current configuration
+      document.getElementById('hp1-host-endpoint').textContent = `ADB TCP • ${endpoint}`;
+      document.getElementById('hud-telemetry-text').textContent =
+        `${state.resolution} • ${state.fps} FPS • ${state.bitrate.toFixed(1)} Mbps • 12ms`;
+
+      syncDockPillsVisual();
+
+      document.getElementById('view-setup').classList.add('hidden');
+      document.getElementById('setup-cta-bar').classList.add('hidden');
+      document.getElementById('view-mirror-viewport').classList.remove('hidden');
+
+      startStreamTelemetryLoop();
+    }
+
+    function disconnectMirror() {
+      state.isStreaming = false;
+      clearInterval(streamLoopTimer);
+      refreshGlobalStatusBadge();
+
+      document.getElementById('view-mirror-viewport').classList.add('hidden');
+      document.getElementById('view-setup').classList.remove('hidden');
+      document.getElementById('setup-cta-bar').classList.remove('hidden');
+      showToast('SCRCPY SESSION DISCONNECTED');
+    }
+
+    // Live Stream Frame Counter & Waveform Visualizer
+    function startStreamTelemetryLoop() {
+      clearInterval(streamLoopTimer);
+      const bars = document.querySelectorAll('.wave-bar');
+      const counter = document.getElementById('mirror-frame-counter');
+
+      streamLoopTimer = setInterval(() => {
+        state.frameCounter += Math.floor(state.fps / 5);
+        counter.textContent = `FRM #${String(state.frameCounter).padStart(5, '0')}`;
+        bars.forEach(bar => {
+          bar.style.height = `${Math.floor(20 + Math.random() * 78)}%`;
+        });
+      }, 180);
+    }
+
+    // =========================================================
+    // LIVE MIRROR INTERACTIVE REMOTE TOUCH & HUD CONTROLS
+    // =========================================================
+
+    function handleMirroredScreenTap(e) {
+      e.stopPropagation();
+
+      if (!state.remoteTouch) {
+        // When Remote Touch is OFF, tapping the screen toggles HUD visibility
+        toggleHudVisibility();
+        return;
+      }
+
+      const deviceEl = document.getElementById('mirrored-hp1-device');
+      const rect = deviceEl.getBoundingClientRect();
+
+      // Spawn crisp white touch-ripple indicator
+      const ring = document.createElement('div');
+      ring.className = 'inject-touch-ring';
+      ring.style.left = `${e.clientX - rect.left}px`;
+      ring.style.top = `${e.clientY - rect.top}px`;
+      deviceEl.appendChild(ring);
+      setTimeout(() => ring.remove(), 600);
+
+      // Compute normalized Android screen coordinates (e.g., 1080 × 2400)
+      const normX = Math.max(0, Math.min(1080, Math.round(((e.clientX - rect.left) / rect.width) * 1080)));
+      const normY = Math.max(0, Math.min(2400, Math.round(((e.clientY - rect.top) / rect.height) * 2400)));
+
+      showInjectedTouchTelemetry(`INJECT_TOUCH • X: ${normX} Y: ${normY}`);
+    }
+
+    function showInjectedTouchTelemetry(label) {
+      const toast = document.getElementById('inject-touch-toast');
+      toast.textContent = label;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(injectToastTimer);
+      injectToastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 1250);
+    }
+
+    // Interactive Mock Apps inside HP 1's Mirrored Screen
+    function triggerMockAppOnHp1(e, appName) {
+      if (!state.remoteTouch) return;
+      document.getElementById('hp1-active-app-label').textContent = `HP 1 ACTIVE • ${appName}`;
+    }
+
+    // Android System Navigation Keyevents sent via ADB
+    function sendAdbNavKey(keyName, telemetryLabel) {
+      showInjectedTouchTelemetry(`ADB_INPUT • ${telemetryLabel}`);
+      const label = document.getElementById('hp1-active-app-label');
+      if (keyName === 'HOME') {
+        label.textContent = 'HP 1 LAUNCHER • HOME';
+      } else if (keyName === 'BACK') {
+        label.textContent = 'HP 1 NAV • BACK ACTION';
+      } else if (keyName === 'RECENTS') {
+        label.textContent = 'HP 1 OVERVIEW • RECENTS';
+      }
+    }
+
+    // Toggle HUD visibility (Tap outer canvas or HUD eye button)
+    function toggleHudVisibility() {
+      state.hudVisible = !state.hudVisible;
+      const topHud = document.getElementById('mirror-hud-top');
+      const bottomHud = document.getElementById('mirror-hud-bottom');
+
+      if (state.hudVisible) {
+        topHud.classList.remove('opacity-0', '-translate-y-4', 'pointer-events-none');
+        bottomHud.classList.remove('opacity-0', 'translate-y-4', 'pointer-events-none');
+      } else {
+        topHud.classList.add('opacity-0', '-translate-y-4', 'pointer-events-none');
+        bottomHud.classList.add('opacity-0', 'translate-y-4', 'pointer-events-none');
+      }
+    }
+
+    // Bottom Dock Quick Toggle Pills
+    function syncDockPillsVisual() {
+      const touchPill = document.getElementById('dock-touch-pill');
+      const hostPill = document.getElementById('dock-host-screen-pill');
+      const fitPill = document.getElementById('dock-fit-pill');
+      const hostBadge = document.getElementById('host-oled-state-badge');
+      const touchHint = document.getElementById('hp1-touch-hint');
+
+      // 1. TOUCH: ON/OFF
+      if (state.remoteTouch) {
+        touchPill.textContent = 'TOUCH: ON';
+        touchPill.className = 'py-1.5 px-1.5 rounded-lg bg-white text-black font-mono text-[9.5px] font-bold tracking-tight text-center transition active:scale-95';
+        touchHint.textContent = 'TAP SCREEN TO INJECT TOUCH';
+      } else {
+        touchPill.textContent = 'TOUCH: OFF';
+        touchPill.className = 'py-1.5 px-1.5 rounded-lg bg-surfaceElevated border-hairline text-zinc-400 font-mono text-[9.5px] font-semibold tracking-tight text-center transition active:scale-95';
+        touchHint.textContent = 'VIEW-ONLY • TAP TO TOGGLE HUD';
+      }
+
+      // 2. HOST SCREEN: ON/OFF (scrcpy -S power-saving mode)
+      if (state.turnOffHostScreen) {
+        hostPill.textContent = 'HOST SCREEN: OFF';
+        hostPill.className = 'py-1.5 px-1.5 rounded-lg bg-white text-black font-mono text-[9.5px] font-bold tracking-tight text-center transition active:scale-95';
+        hostBadge.textContent = 'OLED: OFF (SAVING)';
+        hostBadge.className = 'text-[9px] px-1.5 py-0.5 rounded bg-white text-black font-bold';
+      } else {
+        hostPill.textContent = 'HOST SCREEN: ON';
+        hostPill.className = 'py-1.5 px-1.5 rounded-lg bg-surfaceElevated border-hairline text-zinc-300 font-mono text-[9.5px] font-semibold tracking-tight text-center transition active:scale-95';
+        hostBadge.textContent = 'OLED: ON';
+        hostBadge.className = 'text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-zinc-300';
+      }
+
+      // 3. FIT / FILL
+      fitPill.textContent = `FIT / FILL: ${state.fitMode}`;
+      const deviceFrame = document.getElementById('mirrored-hp1-device');
+      if (state.fitMode === 'FILL') {
+        deviceFrame.style.width = '100%';
+        deviceFrame.style.height = '100%';
+        deviceFrame.style.borderRadius = '20px';
+      } else {
+        deviceFrame.style.width = '274px';
+        deviceFrame.style.height = '565px';
+        deviceFrame.style.borderRadius = '28px';
+      }
+    }
+
+    function toggleDockTouch() {
+      state.remoteTouch = !state.remoteTouch;
+      applySwitchVisual(document.getElementById('switch-remote-touch'), state.remoteTouch);
+      syncDockPillsVisual();
+      showInjectedTouchTelemetry(`REMOTE TOUCH: ${state.remoteTouch ? 'ENABLED' : 'LOCKED'}`);
+    }
+
+    function toggleDockHostScreen() {
+      state.turnOffHostScreen = !state.turnOffHostScreen;
+      applySwitchVisual(document.getElementById('switch-host-screen-off'), state.turnOffHostScreen);
+      syncDockPillsVisual();
+      showInjectedTouchTelemetry(`HP 1 PHYSICAL SCREEN: ${state.turnOffHostScreen ? 'OFF (POWER SAVE)' : 'ON'}`);
+    }
+
+    function toggleDockFitFill() {
+      state.fitMode = state.fitMode === 'FIT' ? 'FILL' : 'FIT';
+      syncDockPillsVisual();
+    }
+  </script>
+</body>
+</html>
