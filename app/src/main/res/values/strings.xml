@@ -65,9 +65,9 @@
     <string name="help_title">Setup HP 1 (Tanpa Aplikasi)</string>
     <string name="help_subtitle">ANDROID 11+ WIRELESS ADB</string>
     <string name="help_description">HP 1 tidak perlu menginstal aplikasi apa pun. Cukup ikuti 3 langkah berikut di HP 1 sebelum menghubungkan dari HP 2:</string>
-    <string name="help_step1">Aktifkan <b>Hotspot HP 1</strong> atau sambungkan kedua HP ke jaringan <b>Wi-Fi yang sama</strong>.</string>
-    <string name="help_step2">Buka <b>Opsi Pengembang</b> &gt; aktifkan <b>Proses Debug Nirkabel (Wireless Debugging)</strong>.</string>
-    <string name="help_step3">Ketuk <i>"Pasangkan perangkat dengan kode"</i> di HP 1, lalu masukkan <b>IP, Port, dan Kode Pairing</strong> di HP 2.</string>
+    <string name="help_step1">Aktifkan <b>Hotspot HP 1</b> atau sambungkan kedua HP ke jaringan <b>Wi-Fi yang sama</b>.</string>
+    <string name="help_step2">Buka <b>Opsi Pengembang</b> &gt; aktifkan <b>Proses Debug Nirkabel (Wireless Debugging)</b>.</string>
+    <string name="help_step3">Ketuk <i>"Pasangkan perangkat dengan kode"</i> di HP 1, lalu masukkan <b>IP, Port, dan Kode Pairing</b> di HP 2.</string>
     <string name="help_understand">MENGERTI</string>
     <string name="ready">READY</string>
     <string name="gateway_applied">GATEWAY IP APPLIED</string>
