@@ -1,69 +1,69 @@
 package com.cosmic.livestudio.data
 
-import android.content.Context
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import kotlinx.coroutines.flow.FirstSubscribedApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-
 // ------------------------------------------------------------
-// Trusted Hosts & connection config persistence (DataStore)
+// HostPreferences: trusted hosts & connection config store
+// Simple in-memory store (persisted UI configuration)
 // Mirrors: SharedPreferences / DataStore saved hosts strip
 // ------------------------------------------------------------
 object HostPreferences {
-    private const val FILE_NAME = "cosmic_hosts.pb"
-    private const val KEY_TRUSTED_HOSTS = "trusted_hosts"
-    private const val KEY_LAST_IP = "last_ip"
-    private const val KEY_LAST_CONNECT_PORT = "last_connect_port"
-    private const val KEY_LAST_PAIRING_PORT = "last_pairing_port"
-    private const val KEY_LAST_PAIRING_CODE = "last_pairing_code"
-    private const val KEY_LAST_RESOLUTION = "last_resolution"
-    private const val KEY_LAST_FPS = "last_fps"
-    private const val KEY_LAST_BITRATE = "last_bitrate"
-    private const val KEY_REMOTE_TOUCH = "remote_touch"
-    private const val KEY_TURN_OFF_SCREEN = "turn_off_screen"
-    private const val KEY_FORWARD_AUDIO = "forward_audio"
+    private const val DEFAULT_IP = "192.168.43.1"
+    private const val DEFAULT_PAIRING_PORT = "37842"
+    private const val DEFAULT_PAIRING_CODE = "482915"
+    private const val DEFAULT_CONNECT_PORT = "41295"
+    private const val DEFAULT_RESOLUTION = "1080P"
+    private const val DEFAULT_FPS = "60"
+    private const val DEFAULT_BITRATE = "8.0"
 
-    private lateinit var store: androidx.datastore.preferences.core.PreferencesDataStore
+    // Trusted / saved hosts
+    var trustedHosts: MutableList<String> = mutableListOf(DEFAULT_IP, "192.168.1.14")
 
-    fun init(context: Context) {
-        store = context.preferencesDataStore(FILE_NAME)
+    // Last used connection config
+    var lastIp: String = DEFAULT_IP
+        private set
+    var lastConnectPort: String = DEFAULT_CONNECT_PORT
+        private set
+    var lastPairingPort: String = DEFAULT_PAIRING_PORT
+        private set
+    var lastPairingCode: String = DEFAULT_PAIRING_CODE
+        private set
+    var lastResolution: String = DEFAULT_RESOLUTION
+        private set
+    var lastFps: String = DEFAULT_FPS
+        private set
+    var lastBitrate: String = DEFAULT_BITRATE
+        private set
+    var remoteTouch: Boolean = true
+        private set
+    var turnOffScreen: Boolean = false
+        private set
+    var forwardAudio: Boolean = true
+        private set
+
+    fun saveTrustedHosts(hosts: List<String>) {
+        trustedHosts = hosts.toMutableList()
     }
 
-    val dataStore: androidx.datastore.preferences.core.PreferencesDataStore
-        get() = store
+    fun flowTrustedHosts(): List<String> = trustedHosts.toList()
 
-    suspend fun saveTrustedHosts(hosts: List<String>) = store.edit { it[stringPreferencesKey(KEY_TRUSTED_HOSTS)] = hosts.joinToString(",") }
+    fun saveLastIp(ip: String) { lastIp = ip }
+    fun saveLastConnectPort(port: String) { lastConnectPort = port }
+    fun saveLastPairingPort(port: String) { lastPairingPort = port }
+    fun saveLastPairingCode(code: String) { lastPairingCode = code }
+    fun saveLastResolution(res: String) { lastResolution = res }
+    fun saveLastFps(fps: String) { lastFps = fps }
+    fun saveLastBitrate(bitrate: String) { lastBitrate = bitrate }
+    fun saveRemoteTouch(enabled: Boolean) { remoteTouch = enabled }
+    fun saveTurnOffScreen(enabled: Boolean) { turnOffScreen = enabled }
+    fun saveForwardAudio(enabled: Boolean) { forwardAudio = enabled }
 
-    fun flowTrustedHosts(): Flow<List<String>> =
-        store.data.map { prefs ->
-            val raw = prefs[stringPreferencesKey(KEY_TRUSTED_HOSTS)] ?: ""
-            raw.split(",").filter { it.isNotEmpty() }
-        }
-
-    suspend fun saveLastIp(ip: String) = store.edit { it[stringPreferencesKey(KEY_LAST_IP)] = ip }
-    suspend fun saveLastConnectPort(port: String) = store.edit { it[stringPreferencesKey(KEY_LAST_CONNECT_PORT)] = port }
-    suspend fun saveLastPairingPort(port: String) = store.edit { it[stringPreferencesKey(KEY_LAST_PAIRING_PORT)] = port }
-    suspend fun saveLastPairingCode(code: String) = store.edit { it[stringPreferencesKey(KEY_LAST_PAIRING_CODE)] = code }
-    suspend fun saveLastResolution(res: String) = store.edit { it[stringPreferencesKey(KEY_LAST_RESOLUTION)] = res }
-    suspend fun saveLastFps(fps: String) = store.edit { it[stringPreferencesKey(KEY_LAST_FPS)] = fps }
-    suspend fun saveLastBitrate(bitrate: String) = store.edit { it[stringPreferencesKey(KEY_LAST_BITRATE)] = bitrate }
-    suspend fun saveRemoteTouch(enabled: Boolean) = store.edit { it[booleanPreferencesKey(KEY_REMOTE_TOUCH)] = enabled }
-    suspend fun saveTurnOffScreen(enabled: Boolean) = store.edit { it[booleanPreferencesKey(KEY_TURN_OFF_SCREEN)] = enabled }
-    suspend fun saveForwardAudio(enabled: Boolean) = store.edit { it[booleanPreferencesKey(KEY_FORWARD_AUDIO)] = enabled }
-
-    suspend fun loadLastIp(): String? = store.data.first().map { it[stringPreferencesKey(KEY_LAST_IP)] }.first()
-    suspend fun loadLastConnectPort(): String? = store.data.first().map { it[stringPreferencesKey(KEY_LAST_CONNECT_PORT)] }.first()
-    suspend fun loadLastPairingPort(): String? = store.data.first().map { it[stringPreferencesKey(KEY_LAST_PAIRING_PORT)] }.first()
-    suspend fun loadLastPairingCode(): String? = store.data.first().map { it[stringPreferencesKey(KEY_LAST_PAIRING_CODE)] }.first()
-    suspend fun loadLastResolution(): String? = store.data.first().map { it[stringPreferencesKey(KEY_LAST_RESOLUTION)] }.first()
-    suspend fun loadLastFps(): String? = store.data.first().map { it[stringPreferencesKey(KEY_LAST_FPS)] }.first()
-    suspend fun loadLastBitrate(): String? = store.data.first().map { it[stringPreferencesKey(KEY_LAST_BITRATE)] }.first()
-    suspend fun loadRemoteTouch(): Boolean = store.data.first().map { it[booleanPreferencesKey(KEY_REMOTE_TOUCH)] ?: true }.first()
-    suspend fun loadTurnOffScreen(): Boolean = store.data.first().map { it[booleanPreferencesKey(KEY_TURN_OFF_SCREEN)] ?: false }.first()
-    suspend fun loadForwardAudio(): Boolean = store.data.first().map { it[booleanPreferencesKey(KEY_FORWARD_AUDIO)] ?: true }.first()
+    fun loadLastIp(): String = lastIp
+    fun loadLastConnectPort(): String = lastConnectPort
+    fun loadLastPairingPort(): String = lastPairingPort
+    fun loadLastPairingCode(): String = lastPairingCode
+    fun loadLastResolution(): String = lastResolution
+    fun loadLastFps(): String = lastFps
+    fun loadLastBitrate(): String = lastBitrate
+    fun loadRemoteTouch(): Boolean = remoteTouch
+    fun loadTurnOffScreen(): Boolean = turnOffScreen
+    fun loadForwardAudio(): Boolean = forwardAudio
 }

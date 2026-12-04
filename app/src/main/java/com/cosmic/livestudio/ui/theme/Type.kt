@@ -5,7 +5,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.fontResource
-import androidx.compose.ui.unit.FontWeight as ComposeFontWeight
 
 // ------------------------------------------------------------
 // Typography (desain.html parity)
@@ -58,7 +57,7 @@ object CosmicType {
     // Monospace data values (IP, port, code, FPS, bitrate)
     val mono = TextStyle(
         fontFamily = jetBrainsMono,
-        fontWeight = ComposeFontWeight.Bold,
+        fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         color = CosmicColors.TextPrimary
     )
@@ -66,7 +65,7 @@ object CosmicType {
     // Monospace small (labels)
     val monoLabel = TextStyle(
         fontFamily = jetBrainsMono,
-        fontWeight = ComposeFontWeight.Normal,
+        fontWeight = FontWeight.Normal,
         fontSize = 10.sp,
         color = CosmicColors.TextSecondary,
         letterSpacing = 0.25.sp
@@ -75,7 +74,7 @@ object CosmicType {
     // Monospace code / telemetry
     val monoCode = TextStyle(
         fontFamily = jetBrainsMono,
-        fontWeight = ComposeFontWeight.Medium,
+        fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         color = CosmicColors.TextPrimary
     )
@@ -83,7 +82,7 @@ object CosmicType {
     // Button text (mono bold)
     val button = TextStyle(
         fontFamily = jetBrainsMono,
-        fontWeight = ComposeFontWeight.Bold,
+        fontWeight = FontWeight.Bold,
         fontSize = 11.5.sp,
         color = CosmicColors.AccentWhiteOnText,
         letterSpacing = 0.15.sp
@@ -92,7 +91,7 @@ object CosmicType {
     // Status badge text
     val status = TextStyle(
         fontFamily = jetBrainsMono,
-        fontWeight = ComposeFontWeight.Bold,
+        fontWeight = FontWeight.Bold,
         fontSize = 9.5.sp,
         color = CosmicColors.TextSecondary,
         letterSpacing = 0.3.sp

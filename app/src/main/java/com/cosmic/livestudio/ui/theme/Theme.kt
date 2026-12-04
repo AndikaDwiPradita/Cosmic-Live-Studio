@@ -1,5 +1,7 @@
 package com.cosmic.livestudio.ui.theme
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -41,8 +43,8 @@ fun CosmicTheme(
 // Pure-black scaffold background helper
 @Composable
 fun CosmicBackground(content: @Composable () -> Unit) {
-    androidx.compose.foundation.Background(
-        color = CosmicColors.BgPureBlack,
+    Box(
+        modifier = Modifier.background(CosmicColors.BgPureBlack),
         content = content
     )
 }

@@ -74,9 +74,8 @@ dependencies {
     implementation("androidx.compose.runtime:runtime")
     implementation("androidx.compose.foundation:foundation")
 
-    // Lifecycle / DataStore
+    // Lifecycle
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // Conscrypt for TLS 1.3 Wireless Debugging pairing (Android 11+)
     implementation("org.conscrypt:conscrypt-android:2.5.2")
