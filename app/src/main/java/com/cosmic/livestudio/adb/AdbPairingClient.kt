@@ -10,6 +10,7 @@ import java.security.Security
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
+import java.security.KeyStore
 import org.conscrypt.Conscrypt
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 
@@ -116,7 +117,9 @@ class AdbPairingClient(
 
     private fun trustAllManagers(): Array<javax.net.ssl.TrustManager> {
         val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        tmf.init(null)
+        val ks = KeyStore.getInstance(KeyStore.getDefaultType())
+        ks.load(null, null)
+        tmf.init(ks)
         return tmf.trustManagers
     }
 

@@ -10,29 +10,22 @@ import java.io.DataOutputStream
 import java.net.Socket
 import java.util.concurrent.TimeUnit
 
-// ------------------------------------------------------------
-// ScrcpyController: Socket H.264 stream receive & touch injection
-// Connects to scrcpy server tunnel socket on HP 1, decodes H.264,
-// injects INJECT_TOUCH_EVENT / INJECT_KEYCODE back to host.
-// ------------------------------------------------------------
 class ScrcpyController(
     private val host: String,
     private val port: Int,
-    private val onFrame: (ByteArray, Int, Int) -> Unit,  // h264 bytes, width, height
+    private val onFrame: (ByteArray, Int, Int) -> Unit,
     private val onStateChanged: (String) -> Unit
 ) {
 
     private var socket: Socket? = null
     private var input: DataInputStream? = null
     private var output: DataOutputStream? = null
-    private var scope: CoroutineScope? = null
     private var job: Job? = null
 
     var isStreaming: Boolean = false
         private set
 
     fun start(scope: CoroutineScope) {
-        this.scope = scope
         isStreaming = true
         job = scope.launch(Dispatchers.IO) {
             runStreamLoop()
@@ -63,13 +56,10 @@ class ScrcpyController(
                 input = DataInputStream(socket!!.inputStream)
                 output = DataOutputStream(socket!!.outputStream)
 
-                // scrcpy client hello: send device info / capabilities
                 sendClientHello()
-
                 onStateChanged("STREAMING")
 
                 while (isStreaming) {
-                    // Read scrcpy packet: 4-byte type + 4-byte length + payload
                     val typeBuf = ByteArray(4)
                     readFully(input!!, typeBuf)
                     val packetType = typeBuf[0].toInt() and 0xFF
@@ -85,18 +75,17 @@ class ScrcpyController(
                     readFully(input!!, payload)
 
                     when (packetType) {
-                        0x00 -> { // video frame (H.264)
+                        0x00 -> {
                             val dims = parseVideoDimensions(payload)
                             onFrame(payload, dims.first, dims.second)
                         }
-                        0x01 -> { // audio frame - ignore }
-                        else -> { // control / unknown - skip }
+                        0x01 -> { /* audio frame - ignore */ }
+                        else -> { /* control / unknown - skip */ }
                     }
                 }
             } catch (e: Exception) {
                 if (isStreaming) {
                     onStateChanged("STREAM_ERROR: ${e.message}")
-                    // retry after backoff
                     delay(TimeUnit.SECONDS.toMillis(2).toLong())
                 }
             } finally {
@@ -106,39 +95,35 @@ class ScrcpyController(
     }
 
     private fun sendClientHello() {
-        output?.writeByte(0x01) // client hello
+        output?.writeByte(0x01)
         output?.writeInt(0)
         output?.flush()
     }
 
-    // Inject a touch event into HP 1 (scrcpy INJECT_TOUCH_EVENT)
     fun injectTouch(action: Int, x: Float, y: Float, pressure: Float = 1.0f, size: Float = 1.0f) {
         if (!isStreaming || output == null) return
         try {
-            output!!.writeByte(0x02) // control message type
-            output!!.writeInt(16) // payload length
-            output!!.writeByte(action) // 0=DOWN, 1=UP, 2=MOVE
+            output!!.writeByte(0x02)
+            output!!.writeInt(16)
+            output!!.writeByte(action)
             output!!.writeFloat(x)
             output!!.writeFloat(y)
             output!!.writeFloat(pressure)
             output!!.writeFloat(size)
             output!!.flush()
-        } catch (e: Exception) {
-            // ignore transient injection errors
-        }
+        } catch (_: Exception) { /* ignore */ }
     }
 
-    // Inject a keycode event into HP 1 (scrcpy INJECT_KEYCODE)
     fun injectKeycode(keycode: Int, metaState: Int = 0) {
         if (!isStreaming || output == null) return
         try {
             output!!.writeByte(0x02)
             output!!.writeInt(8)
-            output!!.writeByte(3) // keycode event sub-type
+            output!!.writeByte(3)
             output!!.writeInt(keycode)
             output!!.writeInt(metaState)
             output!!.flush()
-        } catch (e: Exception) {}
+        } catch (_: Exception) { /* ignore */ }
     }
 
     private fun parseVideoDimensions(payload: ByteArray): Pair<Int, Int> {
