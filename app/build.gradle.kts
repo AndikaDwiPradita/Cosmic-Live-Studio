@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.application") version "7.4.2"
-    id("org.jetbrains.kotlin.android") version "1.8.20"
+    id("com.android.application") version "8.3.2"
+    id("org.jetbrains.kotlin.android") version "1.9.22"
 }
 
 android {
@@ -10,7 +10,7 @@ android {
     defaultConfig {
         applicationId = "com.cosmic.livestudio"
         minSdk = 26
-        targetSdk = 33
+        targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
     }
@@ -39,7 +39,7 @@ android {
     }
 
     composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.8"
+        kotlinCompilerExtensionVersion.set("1.5.8")
     }
 
     packaging {
@@ -62,7 +62,7 @@ android {
 }
 
 dependencies {
-    // Compose 1.5.0 (compatible with Kotlin 1.8.20 + Compiler 1.5.8)
+    // Compose 1.5.0 (compatible with Kotlin 1.9.22 + Compiler 1.5.8)
     implementation("androidx.activity:activity-compose:1.6.1")
     implementation("androidx.compose.ui:ui:1.5.0")
     implementation("androidx.compose.ui:ui-graphics:1.5.0")
