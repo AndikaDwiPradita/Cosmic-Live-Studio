@@ -1,6 +1,7 @@
 package com.cosmic.livestudio.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,22 +18,22 @@ import com.cosmic.livestudio.data.HostPreferences
 class MirrorViewModel {
 
     // UI state
-    var ip by androidx.compose.runtime.mutableStateOf("192.168.43.1")
-    var pairingPort by androidx.compose.runtime.mutableStateOf("37842")
-    var pairingCode by androidx.compose.runtime.mutableStateOf("482915")
-    var connectPort by androidx.compose.runtime.mutableStateOf("41295")
-    var isPaired by androidx.compose.runtime.mutableStateOf(false)
-    var isStreaming by androidx.compose.runtime.mutableStateOf(false)
-    var status by androidx.compose.runtime.mutableStateOf("DISCONNECTED")
-    var resolution by androidx.compose.runtime.mutableStateOf("1080P")
-    var fps by androidx.compose.runtime.mutableStateOf(60)
-    var bitrate by androidx.compose.runtime.mutableStateOf(8f)
-    var remoteTouch by androidx.compose.runtime.mutableStateOf(true)
-    var turnOffHostScreen by androidx.compose.runtime.mutableStateOf(false)
-    var forwardAudio by androidx.compose.runtime.mutableStateOf(true)
-    var bootstrapStep by androidx.compose.runtime.mutableStateOf(0)
-    var bootstrapMessage by androidx.compose.runtime.mutableStateOf("")
-    var gatewayIp by androidx.compose.runtime.mutableStateOf("")
+    var ip by mutableStateOf("192.168.43.1")
+    var pairingPort by mutableStateOf("37842")
+    var pairingCode by mutableStateOf("482915")
+    var connectPort by mutableStateOf("41295")
+    var isPaired by mutableStateOf(false)
+    var isStreaming by mutableStateOf(false)
+    var status by mutableStateOf("DISCONNECTED")
+    var resolution by mutableStateOf("1080P")
+    var fps by mutableStateOf(60)
+    var bitrate by mutableStateOf(8f)
+    var remoteTouch by mutableStateOf(true)
+    var turnOffHostScreen by mutableStateOf(false)
+    var forwardAudio by mutableStateOf(true)
+    var bootstrapStep by mutableStateOf(0)
+    var bootstrapMessage by mutableStateOf("")
+    var gatewayIp by mutableStateOf("")
 
     // ADB / scrcpy clients
     private var adbConnection: AdbConnection? = null
