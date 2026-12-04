@@ -10,11 +10,6 @@ buildscript {
     }
 }
 
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-}
-
 tasks.register("clean", Delete::class) {
     delete(rootProject.buildDir)
 }
