@@ -1,108 +1,806 @@
 package com.cosmic.livestudio
 
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.view.TextureView
+import android.text.InputFilter
+import android.text.InputType
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import com.cosmic.livestudio.adb.AdbConnection
+import com.cosmic.livestudio.adb.AdbKeyManager
+import com.cosmic.livestudio.adb.AdbPairingClient
+import com.cosmic.livestudio.adb.ScrcpyController
+import com.cosmic.livestudio.media.H264DecoderView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 
+// ------------------------------------------------------------
+// Cosmic Live Studio — MIRROR // ADB (client-only)
+// UI monokrom OLED + logika pairing, push server, streaming.
+// ------------------------------------------------------------
 class MainActivity : AppCompatActivity() {
 
+    // Palette
+    private val BG_PURE_BLACK = 0xFF000000.toInt()
+    private val SURFACE_CARD = 0xFF0A0A0A.toInt()
+    private val SURFACE_ELEVATED = 0xFF111111.toInt()
+    private val BORDER_SUBTLE = 0xFF1F1F1F.toInt()
+    private val BORDER_ACCENT = 0x66FFFFFF.toInt()
+    private val TEXT_PRIMARY = 0xFFFFFFFF.toInt()
+    private val TEXT_SECONDARY = 0xFF8E8E93.toInt()
+    private val TEXT_MUTED = 0xFF48484A.toInt()
+    private val OK_GREEN = 0xFF16C784.toInt()
+    private val ERR_RED = 0xFFEA3943.toInt()
+
+    // Root containers
+    private lateinit var root: FrameLayout
+    private lateinit var mainColumn: LinearLayout
+    private lateinit var mirrorContainer: FrameLayout
+    private lateinit var contentColumn: LinearLayout
+    private lateinit var scroll: ScrollView
+
+    // Header
+    private lateinit var statusDot: View
+    private lateinit var statusText: TextView
+
+    // Section A
     private lateinit var ipInput: EditText
-    private lateinit var pairingPortInput: EditText
-    private lateinit var pairingCodeInput: EditText
+    private lateinit var pairPortInput: EditText
+    private lateinit var pairCodeInput: EditText
+    private lateinit var pairBtn: Button
+
+    // Section B
     private lateinit var connectPortInput: EditText
-    private lateinit var connectButton: Button
-    private lateinit var mirrorTextureView: TextureView
+    private lateinit var connectBtn: Button
+    private lateinit var disconnectBtn: Button
+    private lateinit var logText: TextView
+
+    // Stream options
+    private lateinit var touchSwitch: Switch
+    private lateinit var screenSwitch: Switch
+    private lateinit var audioSwitch: Switch
+    private lateinit var bitrateSeek: SeekBar
+    private lateinit var bitrateLabel: TextView
+    private var resIndex = 1          // 0=720P, 1=1080P, 2=NATIVE
+    private var fpsIndex = 1          // 0=30, 1=60
+    private lateinit var resButtons: List<Button>
+    private lateinit var fpsButtons: List<Button>
+
+    // Mirror view
+    private lateinit var decoderView: H264DecoderView
+    private lateinit var hudText: TextView
+
+    // State
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var scrcpy: ScrcpyController? = null
+    private var adb: AdbConnection? = null
+    private var lastW = 1080
+    private var lastH = 2400
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        buildUi()
+    }
 
-        val root = LinearLayout(this)
+    // ================= UI BUILD =================
+    private fun buildUi() {
+        root = FrameLayout(this)
+        root.setBackgroundColor(BG_PURE_BLACK)
         root.layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
-        root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(android.graphics.Color.BLACK)
-
-        // IP Address
-        val ipLabel = TextView(this)
-        ipLabel.text = "HP 1 IP Address:"
-        ipLabel.setTextColor(android.graphics.Color.WHITE)
-        ipLabel.textSize = 14f
-
-        ipInput = EditText(this)
-        ipInput.setText("192.168.43.1")
-        ipInput.setTextColor(android.graphics.Color.WHITE)
-        ipInput.textSize = 14f
-        ipInput.layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         )
 
-        // Pairing Port
-        val pairingPortLabel = TextView(this)
-        pairingPortLabel.text = "Pairing Port:"
-        pairingPortLabel.setTextColor(android.graphics.Color.WHITE)
-        pairingPortLabel.textSize = 14f
+        // --- main column ---
+        mainColumn = LinearLayout(this)
+        mainColumn.orientation = LinearLayout.VERTICAL
+        mainColumn.setBackgroundColor(BG_PURE_BLACK)
 
-        pairingPortInput = EditText(this)
-        pairingPortInput.setText("37842")
-        pairingPortInput.setTextColor(android.graphics.Color.WHITE)
-        pairingPortInput.textSize = 14f
+        mainColumn.addView(buildHeader())
 
-        // Pairing Code
-        val pairingCodeLabel = TextView(this)
-        pairingCodeLabel.text = "Pairing Code:"
-        pairingCodeLabel.setTextColor(android.graphics.Color.WHITE)
-        pairingCodeLabel.textSize = 14f
+        scroll = ScrollView(this)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        scroll.layoutParams = lp
+        scroll.isFillViewport = true
 
-        pairingCodeInput = EditText(this)
-        pairingCodeInput.setText("482915")
-        pairingCodeInput.setTextColor(android.graphics.Color.WHITE)
-        pairingCodeInput.textSize = 14f
+        contentColumn = LinearLayout(this)
+        contentColumn.orientation = LinearLayout.VERTICAL
+        contentColumn.setPadding(dp(12), dp(12), dp(12), dp(24))
 
-        // Connect Port
-        val connectPortLabel = TextView(this)
-        connectPortLabel.text = "Connect Port:"
-        connectPortLabel.setTextColor(android.graphics.Color.WHITE)
-        connectPortLabel.textSize = 14f
+        contentColumn.addView(buildSectionA())
+        contentColumn.addView(buildSectionB())
+        contentColumn.addView(buildLogCard())
 
-        connectPortInput = EditText(this)
-        connectPortInput.setText("41295")
-        connectPortInput.setTextColor(android.graphics.Color.WHITE)
-        connectPortInput.textSize = 14f
+        scroll.addView(contentColumn)
+        mainColumn.addView(scroll)
 
-        // Connect button
-        connectButton = Button(this)
-        connectButton.text = "PUSH SERVER & START MIRROR"
-        connectButton.setTextColor(android.graphics.Color.BLACK)
-        connectButton.textSize = 12f
-
-        // Mirror texture view
-        mirrorTextureView = TextureView(this)
-        mirrorTextureView.layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
-
-        // Add views to root
-        root.addView(ipLabel)
-        root.addView(ipInput)
-        root.addView(pairingPortLabel)
-        root.addView(pairingPortInput)
-        root.addView(pairingCodeLabel)
-        root.addView(pairingCodeInput)
-        root.addView(connectPortLabel)
-        root.addView(connectPortInput)
-        root.addView(connectButton)
-        root.addView(mirrorTextureView)
+        root.addView(mainColumn)
+        root.addView(buildMirrorContainer())
 
         setContentView(root)
+        updateStatus("DISCONNECTED", TEXT_SECONDARY)
+    }
+
+    private fun buildHeader(): View {
+        val header = LinearLayout(this)
+        header.orientation = LinearLayout.HORIZONTAL
+        header.gravity = Gravity.CENTER_VERTICAL
+        header.setBackgroundColor(SURFACE_CARD)
+        header.setPadding(dp(14), dp(14), dp(14), dp(14))
+        header.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        val titleBox = LinearLayout(this)
+        titleBox.orientation = LinearLayout.VERTICAL
+        titleBox.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+        val title = TextView(this)
+        title.text = "MIRROR // ADB"
+        title.setTextColor(TEXT_PRIMARY)
+        title.textSize = 15f
+        title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+        titleBox.addView(title)
+
+        val sub = TextView(this)
+        sub.text = "CLIENT-ONLY · NO APP ON HOST"
+        sub.setTextColor(TEXT_MUTED)
+        sub.textSize = 9f
+        sub.setTypeface(Typeface.MONOSPACE)
+        titleBox.addView(sub)
+
+        val statusRow = LinearLayout(this)
+        statusRow.orientation = LinearLayout.HORIZONTAL
+        statusRow.gravity = Gravity.CENTER_VERTICAL
+        statusRow.setPadding(0, dp(6), 0, 0)
+
+        statusDot = View(this)
+        statusDot.layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
+        statusDot.background = circle(TEXT_SECONDARY)
+        val dotParams = statusDot.layoutParams as LinearLayout.LayoutParams
+        dotParams.rightMargin = dp(6)
+        statusRow.addView(statusDot)
+
+        statusText = TextView(this)
+        statusText.text = "DISCONNECTED"
+        statusText.setTextColor(TEXT_SECONDARY)
+        statusText.textSize = 10f
+        statusText.setTypeface(Typeface.MONOSPACE)
+        statusRow.addView(statusText)
+
+        titleBox.addView(statusRow)
+        header.addView(titleBox)
+
+        val helpBtn = Button(this)
+        helpBtn.text = "?"
+        helpBtn.textSize = 13f
+        helpBtn.setTextColor(TEXT_PRIMARY)
+        helpBtn.background = box(SURFACE_ELEVATED, BORDER_SUBTLE, 20)
+        val hlp = LinearLayout.LayoutParams(dp(38), dp(38))
+        helpBtn.layoutParams = hlp
+        helpBtn.setOnClickListener { showHelpDialog() }
+        header.addView(helpBtn)
+
+        return header
+    }
+
+    private fun buildSectionA(): View {
+        val card = sectionCard("Wireless Debugging Pairing", "FIRST-TIME AUTH · pair HP 1 sekali di awal")
+
+        ipInput = field("HP 1 IP Address", "192.168.43.1", numeric = false)
+        pairPortInput = field("Pairing Port (5-digit)", "37842", numeric = true)
+        pairCodeInput = field("Pairing Code (6-digit)", "482915", numeric = true)
+        pairCodeInput.filters = arrayOf(InputFilter.LengthFilter(6))
+
+        card.addView(lbl("HOST IP ADDRESS"))
+        card.addView(ipInput)
+        card.addView(lbl("PAIRING PORT (5-DIGIT)"))
+        card.addView(pairPortInput)
+        card.addView(lbl("PAIRING CODE (6-DIGIT)"))
+        card.addView(pairCodeInput)
+
+        pairBtn = primaryButton("PAIR WITH HP 1")
+        pairBtn.setOnClickListener { doPair() }
+        card.addView(pairBtn)
+
+        return card
+    }
+
+    private fun buildSectionB(): View {
+        val card = sectionCard("ADB Stream Session", "SCRCPY ENGINE · H.264 / AVC")
+
+        connectPortInput = field("Connect Port (5-digit)", "41295", numeric = true)
+
+        card.addView(lbl("CONNECT PORT"))
+        card.addView(connectPortInput)
+
+        // Resolution segmented
+        card.addView(lbl("MAX RESOLUTION"))
+        resButtons = buildSegmented(listOf("720P", "1080P", "NATIVE"), 1) { idx ->
+            resIndex = idx
+        }
+        card.addView(resButtons.first().parent as View)
+
+        // FPS segmented
+        card.addView(lbl("FRAME RATE"))
+        fpsButtons = buildSegmented(listOf("30 FPS", "60 FPS"), 1) { idx ->
+            fpsIndex = idx
+        }
+        card.addView(fpsButtons.first().parent as View)
+
+        // Bitrate
+        val brRow = LinearLayout(this)
+        brRow.orientation = LinearLayout.HORIZONTAL
+        brRow.gravity = Gravity.CENTER_VERTICAL
+        brRow.setPadding(0, dp(8), 0, dp(4))
+
+        val brLabel = lbl("VIDEO BITRATE")
+        brLabel.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        brRow.addView(brLabel)
+
+        bitrateLabel = TextView(this)
+        bitrateLabel.text = "8 Mbps"
+        bitrateLabel.setTextColor(TEXT_PRIMARY)
+        bitrateLabel.textSize = 12f
+        bitrateLabel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+        brRow.addView(bitrateLabel)
+        card.addView(brRow)
+
+        bitrateSeek = SeekBar(this)
+        bitrateSeek.max = 16
+        bitrateSeek.progress = 8
+        bitrateSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                bitrateLabel.text = "$progress Mbps"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        card.addView(bitrateSeek)
+
+        // Switches
+        touchSwitch = switchRow(card, "Remote Touch Control", "Kendalikan layar HP 1 dari HP 2", true)
+        screenSwitch = switchRow(card, "Turn Off HP 1 Screen", "Hemat baterai saat mirror", false)
+        audioSwitch = switchRow(card, "Forward Internal Audio", "Audio internal Android 11+", true)
+
+        connectBtn = primaryButton("CONNECT & MIRROR")
+        connectBtn.setOnClickListener { doConnect() }
+        card.addView(connectBtn)
+
+        disconnectBtn = ghostButton("DISCONNECT")
+        disconnectBtn.visibility = View.GONE
+        disconnectBtn.setOnClickListener { doDisconnect() }
+        card.addView(disconnectBtn)
+
+        return card
+    }
+
+    private fun buildLogCard(): View {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = box(SURFACE_CARD, BORDER_SUBTLE, 12)
+        card.setPadding(dp(12), dp(10), dp(12), dp(10))
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = dp(10)
+        card.layoutParams = lp
+
+        val title = TextView(this)
+        title.text = "TERMINAL / LOG"
+        title.setTextColor(TEXT_SECONDARY)
+        title.textSize = 10f
+        title.setTypeface(Typeface.MONOSPACE)
+        card.addView(title)
+
+        logText = TextView(this)
+        logText.text = "> siap.\n"
+        logText.setTextColor(TEXT_MUTED)
+        logText.textSize = 10f
+        logText.setTypeface(Typeface.MONOSPACE)
+        logText.setPadding(0, dp(6), 0, 0)
+        card.addView(logText)
+
+        return card
+    }
+
+    private fun buildMirrorContainer(): View {
+        mirrorContainer = FrameLayout(this)
+        mirrorContainer.setBackgroundColor(BG_PURE_BLACK)
+        mirrorContainer.visibility = View.GONE
+        mirrorContainer.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        )
+
+        decoderView = H264DecoderView(this)
+        decoderView.setVideoSize(1080, 2400)
+        decoderView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        decoderView.onStatusChanged = { s -> log("$s") }
+        decoderView.setOnTouchListener { v, event ->
+            handleTouch(v, event)
+        }
+        mirrorContainer.addView(decoderView)
+
+        // Top HUD
+        val hudBar = LinearLayout(this)
+        hudBar.orientation = LinearLayout.HORIZONTAL
+        hudBar.gravity = Gravity.CENTER_VERTICAL
+        hudBar.setBackgroundColor(0x88000000.toInt())
+        hudBar.setPadding(dp(12), dp(8), dp(12), dp(8))
+        val hudParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        hudParams.gravity = Gravity.TOP
+        hudBar.layoutParams = hudParams
+
+        val live = TextView(this)
+        live.text = "● LIVE"
+        live.setTextColor(OK_GREEN)
+        live.textSize = 11f
+        live.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+        hudBar.addView(live)
+
+        hudText = TextView(this)
+        hudText.text = ""
+        hudText.setTextColor(TEXT_PRIMARY)
+        hudText.textSize = 11f
+        hudText.setTypeface(Typeface.MONOSPACE)
+        hudText.setPadding(dp(10), 0, dp(10), 0)
+        hudText.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        hudBar.addView(hudText)
+
+        val disc = ghostButton("DISCONNECT")
+        disc.setOnClickListener { doDisconnect() }
+        hudBar.addView(disc)
+        mirrorContainer.addView(hudBar)
+
+        // Bottom dock
+        val dock = LinearLayout(this)
+        dock.orientation = LinearLayout.HORIZONTAL
+        dock.gravity = Gravity.CENTER_VERTICAL
+        dock.setBackgroundColor(0x88000000.toInt())
+        dock.setPadding(dp(8), dp(8), dp(8), dp(8))
+        val dockParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dockParams.gravity = Gravity.BOTTOM
+        dock.layoutParams = dockParams
+
+        dock.addView(dockButton("BACK") { scrcpy?.injectKeycode(4) })
+        dock.addView(dockButton("HOME") { scrcpy?.injectKeycode(3) })
+        dock.addView(dockButton("RECENTS") { scrcpy?.injectKeycode(187) })
+        dock.addView(dockButton("SCREEN") { log("toggle screen: best-effort") })
+        mirrorContainer.addView(dock)
+
+        return mirrorContainer
+    }
+
+    // ================= INTERACTION =================
+    private fun doPair() {
+        val ip = ipInput.text.toString().trim()
+        val portStr = pairPortInput.text.toString().trim()
+        val code = pairCodeInput.text.toString().trim()
+
+        if (ip.isEmpty() || ip.count { it == '.' } != 3) {
+            log("IP tidak valid: $ip"); return
+        }
+        val port = portStr.toIntOrNull()
+        if (port == null || port !in 1024..65535) {
+            log("Pairing port tidak valid: $portStr"); return
+        }
+        if (code.length != 6) {
+            log("Pairing code harus 6 digit"); return
+        }
+
+        updateStatus("PAIRING…", TEXT_SECONDARY)
+        log("Pairing ke $ip:$port …")
+        setBusy(pairBtn, true)
+
+        scope.launch {
+            val result = try {
+                AdbPairingClient(this@MainActivity, ip, port, code).pair()
+            } catch (e: Exception) {
+                log("Pairing exception: ${e.message}"); null
+            }
+            runOnUiThread {
+                setBusy(pairBtn, false)
+                when (result) {
+                    is AdbPairingClient.PairingResult.Paired -> {
+                        updateStatus("PAIRED", OK_GREEN)
+                        log("✔ Pairing sukses. Siap connect.")
+                        Toast.makeText(this@MainActivity, "Paired ✔", Toast.LENGTH_SHORT).show()
+                    }
+                    is AdbPairingClient.PairingResult.Failed -> {
+                        updateStatus("PAIR FAILED", ERR_RED)
+                        log("�’ Pairing gagal. Cek IP / Port / Kode di HP 1.")
+                    }
+                    else -> {
+                        updateStatus("PAIR FAILED", ERR_RED)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun doConnect() {
+        val ip = ipInput.text.toString().trim()
+        val port = connectPortInput.text.toString().trim().toIntOrNull()
+        if (ip.isEmpty() || port == null || port !in 1024..65535) {
+            log("IP / Connect Port tidak valid"); return
+        }
+        if (scrcpy != null) { log("Sudah streaming."); return }
+
+        val resLabel = listOf("720P", "1080P", "NATIVE")[resIndex]
+        val fps = if (fpsIndex == 1) 60 else 30
+        val bitrate = bitrateSeek.progress
+        val maxSize = when (resIndex) { 0 -> 1280; 1 -> 1920; else -> 0 }
+
+        updateStatus("CONNECTING…", TEXT_SECONDARY)
+        log("Connect $ip:$port [$resLabel @ $fps FPS, $bitrate Mbps] …")
+        setBusy(connectBtn, true)
+
+        scope.launch {
+            try {
+                // 1. kunci ADB
+                AdbKeyManager.loadOrGenerateKeyPair(applicationContext)
+                log("ADB key pair siap.")
+
+                // 2. koneksi ADB
+                adb = AdbConnection(applicationContext, ip, port)
+                if (adb?.connect(useTls = true) != true) {
+                    throw Exception("Gagal konek ADB ke $ip:$port")
+                }
+                log("ADB tersambung.")
+
+                // 3. salin scrcpy-server.jar dari assets
+                val local = File(cacheDir, "scrcpy-server.jar")
+                extractAsset("scrcpy-server.jar", local)
+                log("scrcpy-server.jar: ${local.length()} bytes")
+
+                // 4. push ke device
+                val remote = "/data/local/tmp/scrcpy-server.jar"
+                val pushed = adb?.syncPush(local.absolutePath, remote) ?: false
+                log(if (pushed) "✔ Server ter-push." else "⚠ Push server gagal (lanjut).")
+
+                // 5. jalankan server (best-effort)
+                val args = buildString {
+                    append("CLASSPATH=$remote app_process / com.genymobile.scrcpy.Server 2.7 ")
+                    append("log_level=info audio=${audioSwitch.isChecked} ")
+                    if (maxSize > 0) append("max_size=$maxSize ")
+                    append("max_fps=$fps video_bit_rate=${bitrate * 1_000_000} ")
+                }
+                val out = adb?.shell(args)
+                log("server: ${out?.take(160) ?: "started"}")
+
+                // 6. stream
+                decoderView.setVideoSize(if (maxSize > 0) maxSize else 1080, if (maxSize > 0) (maxSize * 20 / 9) else 2400)
+                scrcpy = ScrcpyController(
+                    host = ip,
+                    port = port,
+                    onFrame = { data, w, h ->
+                        if (w > 0 && h > 0) { lastW = w; lastH = h; decoderView.setVideoSize(w, h) }
+                        decoderView.feedFrame(data)
+                    },
+                    onStateChanged = { state ->
+                        log("stream: $state")
+                        if (state.startsWith("STREAMING")) {
+                            updateStatus("STREAMING", OK_GREEN)
+                            hudText.text = "$ip · $resLabel · $fps FPS · $bitrate Mbps"
+                        }
+                    }
+                )
+                scrcpy?.start(scope)
+
+                runOnUiThread {
+                    setBusy(connectBtn, false)
+                    showMirror()
+                }
+            } catch (e: Exception) {
+                log("✘ ${e.message}")
+                updateStatus("ERROR", ERR_RED)
+                runOnUiThread {
+                    setBusy(connectBtn, false)
+                    Toast.makeText(this@MainActivity, e.message ?: "connect error", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun doDisconnect() {
+        scope.launch {
+            try { scrcpy?.stop() } catch (_: Exception) {}
+            scrcpy = null
+            try { adb?.close() } catch (_: Exception) {}
+            adb = null
+            runOnUiThread {
+                hideMirror()
+                updateStatus("DISCONNECTED", TEXT_SECONDARY)
+                log("Disconnected.")
+                Toast.makeText(this@MainActivity, "Disconnected", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun handleTouch(v: View, event: MotionEvent): Boolean {
+        val ctrl = scrcpy ?: return false
+        if (lastW <= 0 || lastH <= 0) return false
+        val nx = (event.x / v.width) * lastW
+        val ny = (event.y / v.height) * lastH
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> ctrl.injectTouch(0, nx, ny)
+            MotionEvent.ACTION_MOVE -> ctrl.injectTouch(2, nx, ny)
+            MotionEvent.ACTION_UP -> ctrl.injectTouch(1, nx, ny)
+        }
+        return true
+    }
+
+    // ================= UI HELPERS =================
+    private fun showMirror() {
+        mainColumn.visibility = View.GONE
+        mirrorContainer.visibility = View.VISIBLE
+    }
+
+    private fun hideMirror() {
+        mirrorContainer.visibility = View.GONE
+        mainColumn.visibility = View.VISIBLE
+        disconnectBtn.visibility = View.GONE
+    }
+
+    private fun updateStatus(text: String, color: Int) {
+        runOnUiThread {
+            statusText.text = text
+            statusText.setTextColor(color)
+            statusDot.background = circle(color)
+        }
+    }
+
+    private fun log(msg: String) {
+        runOnUiThread {
+            logText.append("> $msg\n")
+            (logText.parent as? View)?.let { scroll.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
+
+    private fun setBusy(btn: Button, busy: Boolean) {
+        btn.isEnabled = !busy
+        btn.alpha = if (busy) 0.5f else 1f
+    }
+
+    private fun extractAsset(name: String, dest: File) {
+        assets.open(name).use { input ->
+            FileOutputStream(dest).use { output -> input.copyTo(output) }
+        }
+    }
+
+    private fun showHelpDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Setup HP 1 (Tanpa Aplikasi)")
+            .setMessage(
+                "1. Aktifkan Hotspot HP 1 atau sambungkan kedua HP ke Wi-Fi yang sama.\n\n" +
+                "2. Buka Opsi Pengembang → aktifkan Proses Debug Nirkabel (Wireless Debugging).\n\n" +
+                "3. Ketuk \"Pasangkan perangkat dengan kode\" di HP 1, lalu masukkan IP, Port & Kode Pairing di HP 2."
+            )
+            .setPositiveButton("MENGERTI", null)
+            .show()
+    }
+
+    // ================= BUILD HELPERS =================
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun sectionCard(title: String, subtitle: String): LinearLayout {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = box(SURFACE_CARD, BORDER_SUBTLE, 14)
+        card.setPadding(dp(14), dp(14), dp(14), dp(14))
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.bottomMargin = dp(12)
+        card.layoutParams = lp
+
+        val t = TextView(this)
+        t.text = title
+        t.setTextColor(TEXT_PRIMARY)
+        t.textSize = 13f
+        t.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        card.addView(t)
+
+        val s = TextView(this)
+        s.text = subtitle
+        s.setTextColor(TEXT_MUTED)
+        s.textSize = 9f
+        s.setTypeface(Typeface.MONOSPACE)
+        s.setPadding(0, dp(2), 0, dp(8))
+        card.addView(s)
+
+        return card
+    }
+
+    private fun lbl(text: String): TextView {
+        val tv = TextView(this)
+        tv.text = text
+        tv.setTextColor(TEXT_SECONDARY)
+        tv.textSize = 9f
+        tv.setTypeface(Typeface.MONOSPACE)
+        tv.setPadding(0, dp(8), 0, dp(3))
+        return tv
+    }
+
+    private fun field(hint: String, value: String, numeric: Boolean): EditText {
+        val et = EditText(this)
+        et.hint = hint
+        et.setText(value)
+        et.setTextColor(TEXT_PRIMARY)
+        et.setHintTextColor(TEXT_MUTED)
+        et.textSize = 14f
+        et.setTypeface(Typeface.MONOSPACE)
+        et.setSingleLine(true)
+        et.setPadding(dp(10), dp(9), dp(10), dp(9))
+        et.background = box(SURFACE_ELEVATED, BORDER_SUBTLE, 10)
+        if (numeric) {
+            et.inputType = InputType.TYPE_CLASS_NUMBER
+            et.filters = arrayOf(InputFilter.LengthFilter(8))
+        }
+        return et
+    }
+
+    private fun primaryButton(text: String): Button {
+        val b = Button(this)
+        b.text = text
+        b.setTextColor(0xFF000000.toInt())
+        b.textSize = 12f
+        b.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+        b.background = box(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 10)
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = dp(12)
+        b.layoutParams = lp
+        return b
+    }
+
+    private fun ghostButton(text: String): Button {
+        val b = Button(this)
+        b.text = text
+        b.setTextColor(TEXT_PRIMARY)
+        b.textSize = 11f
+        b.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+        b.background = box(SURFACE_ELEVATED, BORDER_ACCENT, 10)
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = dp(10)
+        b.layoutParams = lp
+        return b
+    }
+
+    private fun dockButton(text: String, onClick: () -> Unit): Button {
+        val b = Button(this)
+        b.text = text
+        b.setTextColor(TEXT_PRIMARY)
+        b.textSize = 10f
+        b.setTypeface(Typeface.MONOSPACE)
+        b.background = box(0x33FFFFFF, 0x00FFFFFF, 8)
+        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        lp.marginEnd = dp(4)
+        b.layoutParams = lp
+        b.setOnClickListener { onClick() }
+        return b
+    }
+
+    private fun buildSegmented(options: List<String>, initial: Int, onSelect: (Int) -> Unit): List<Button> {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.background = box(SURFACE_ELEVATED, BORDER_SUBTLE, 10)
+        row.setPadding(dp(3), dp(3), dp(3), dp(3))
+        row.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        val buttons = ArrayList<Button>()
+        for ((i, label) in options.withIndex()) {
+            val b = Button(this)
+            b.text = label
+            b.textSize = 11f
+            b.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.marginEnd = if (i < options.size - 1) dp(3) else 0
+            b.layoutParams = lp
+            b.setOnClickListener {
+                onSelect(i)
+                buttons.forEachIndexed { idx, btn -> styleSegment(btn, idx == i) }
+            }
+            buttons.add(b)
+            row.addView(b)
+        }
+        buttons.forEachIndexed { idx, btn -> styleSegment(btn, idx == initial) }
+        return buttons
+    }
+
+    private fun styleSegment(b: Button, selected: Boolean) {
+        if (selected) {
+            b.setTextColor(0xFF000000.toInt())
+            b.background = box(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 8)
+        } else {
+            b.setTextColor(TEXT_SECONDARY)
+            b.background = box(0x00000000, 0x00000000, 8)
+        }
+    }
+
+    private fun switchRow(parent: LinearLayout, title: String, desc: String, checked: Boolean): Switch {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(8), 0, dp(8))
+
+        val texts = LinearLayout(this)
+        texts.orientation = LinearLayout.VERTICAL
+        texts.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+        val t = TextView(this)
+        t.text = title
+        t.setTextColor(TEXT_PRIMARY)
+        t.textSize = 12f
+        texts.addView(t)
+
+        val d = TextView(this)
+        d.text = desc
+        d.setTextColor(TEXT_MUTED)
+        d.textSize = 9f
+        d.setTypeface(Typeface.MONOSPACE)
+        texts.addView(d)
+
+        row.addView(texts)
+
+        val sw = Switch(this)
+        sw.isChecked = checked
+        row.addView(sw)
+
+        parent.addView(row)
+        return sw
+    }
+
+    private fun circle(color: Int): GradientDrawable {
+        val d = GradientDrawable()
+        d.shape = GradientDrawable.OVAL
+        d.setColor(color)
+        return d
+    }
+
+    private fun box(fill: Int, stroke: Int, radiusDp: Int): GradientDrawable {
+        val d = GradientDrawable()
+        d.shape = GradientDrawable.RECTANGLE
+        d.setColor(fill)
+        if (stroke != 0) d.setStroke(1, stroke)
+        d.cornerRadius = dp(radiusDp).toFloat()
+        return d
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try { scrcpy?.stop() } catch (_: Exception) {}
+        try { adb?.close() } catch (_: Exception) {}
+        scope.cancel()
     }
 }
