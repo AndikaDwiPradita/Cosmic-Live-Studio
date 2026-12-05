@@ -55,3 +55,4 @@ CosmicLiveStudio/
 Visual single source of truth: `desain.html` (Monochrome OLED Dark Mode: `#000000`, JetBrains Mono, Inter).
 # retry
 # retry build
+# retry build with AGP 8.3.2 + Kotlin 1.9.22 + Compose Compiler 1.5.8
