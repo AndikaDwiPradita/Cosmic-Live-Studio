@@ -1,80 +1,111 @@
 package com.cosmic.livestudio
 
+import android.app.Activity
+import android.graphics.SurfaceTexture
+import android.hardware.display.DisplayManager
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import com.cosmic.livestudio.ui.MirrorViewModel
-import com.cosmic.livestudio.ui.rememberMirrorViewModel
-import com.cosmic.livestudio.ui.screens.ConnectScreen
-import com.cosmic.livestudio.ui.screens.MirrorScreen
-import com.cosmic.livestudio.ui.theme.CosmicBackground
-import com.cosmic.livestudio.ui.theme.CosmicTheme
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import androidx.appcompat.app.AppCompatActivity
 
-// ------------------------------------------------------------
-// MainActivity: single-activity Compose app
-// Routes between ConnectScreen (setup) and MirrorScreen (live)
-// ------------------------------------------------------------
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var rootLayout: LinearLayout
+    private lateinit var ipInput: EditText
+    private lateinit var pairingPortInput: EditText
+    private lateinit var pairingCodeInput: EditText
+    private lateinit var connectPortInput: EditText
+    private lateinit var connectButton: Button
+    private lateinit var mirrorTextureView: TextureView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            val viewModel = rememberMirrorViewModel()
-            CosmicTheme {
-                CosmicBackground {
-                    AppRouter(viewModel = viewModel, scope = scope)
-                }
-            }
-        }
-    }
-}
 
-// ------------------------------------------------------------
-// AppRouter: navigation between setup & live mirror
-// ------------------------------------------------------------
-@Composable
-fun AppRouter(viewModel: MirrorViewModel, scope: CoroutineScope) {
-    var isStreaming by remember { mutableStateOf(false) }
+        val root = LinearLayout(this)
+        root.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        root.orientation = LinearLayout.VERTICAL
+        root.backgroundColor = android.graphics.Color.BLACK
 
-    if (isStreaming) {
-        MirrorScreen(
-            viewModel = viewModel,
-            scope = scope,
-            onDisconnect = {
-                viewModel.stopMirror()
-                isStreaming = false
-            },
-            onToggleTouch = { viewModel.toggleRemoteTouch(!viewModel.remoteTouch) },
-            onToggleHostScreen = { viewModel.toggleHostScreenOff(!viewModel.turnOffHostScreen) },
-            onToggleFitFill = {},
-            onSendBack = { viewModel.keyEventBack() },
-            onSendHome = { viewModel.keyEventHome() },
-            onSendRecents = { viewModel.keyEventRecents() },
-            modifier = Modifier.fillMaxSize()
+        // IP Address
+        val ipLabel = TextView(this)
+        ipLabel.text = "HP 1 IP Address:"
+        ipLabel.textColor = android.graphics.Color.WHITE
+        ipLabel.textSize = 14f
+
+        ipInput = EditText(this)
+        ipInput.text = "192.168.43.1"
+        ipInput.textColor = android.graphics.Color.WHITE
+        ipInput.textSize = 14f
+        ipInput.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
         )
-    } else {
-        ConnectScreen(
-            viewModel = viewModel,
-            scope = scope,
-            onStartMirror = {
-                viewModel.startMirror(scope)
-                isStreaming = true
-            },
-            onOpenHelp = { /* help sheet handled by caller state */ },
-            onUseGatewayIp = { viewModel.syncIp(it) },
-            onSelectSavedHost = { viewModel.syncIp(it) },
-            modifier = Modifier.fillMaxSize()
+
+        // Pairing Port
+        val pairingPortLabel = TextView(this)
+        pairingPortLabel.text = "Pairing Port:"
+        pairingPortLabel.textColor = android.graphics.Color.WHITE
+        pairingPortLabel.textSize = 14f
+
+        pairingPortInput = EditText(this)
+        pairingPortInput.text = "37842"
+        pairingPortInput.textColor = android.graphics.Color.WHITE
+        pairingPortInput.textSize = 14f
+
+        // Pairing Code
+        val pairingCodeLabel = TextView(this)
+        pairingCodeLabel.text = "Pairing Code:"
+        pairingCodeLabel.textColor = android.graphics.Color.WHITE
+        pairingCodeLabel.textSize = 14f
+
+        pairingCodeInput = EditText(this)
+        pairingCodeInput.text = "482915"
+        pairingCodeInput.textColor = android.graphics.Color.WHITE
+        pairingCodeInput.textSize = 14f
+
+        // Connect Port
+        val connectPortLabel = TextView(this)
+        connectPortLabel.text = "Connect Port:"
+        connectPortLabel.textColor = android.graphics.Color.WHITE
+        connectPortLabel.textSize = 14f
+
+        connectPortInput = EditText(this)
+        connectPortInput.text = "41295"
+        connectPortInput.textColor = android.graphics.Color.WHITE
+        connectPortInput.textSize = 14f
+
+        // Connect button
+        connectButton = Button(this)
+        connectButton.text = "PUSH SERVER & START MIRROR"
+        connectButton.textColor = android.graphics.Color.BLACK
+        connectButton.textSize = 12f
+
+        // Mirror texture view
+        mirrorTextureView = TextureView(this)
+        mirrorTextureView.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
         )
+
+        // Add views to root
+        root.addView(ipLabel)
+        root.addView(ipInput)
+        root.addView(pairingPortLabel)
+        root.addView(pairingPortInput)
+        root.addView(pairingCodeLabel)
+        root.addView(pairingCodeInput)
+        root.addView(connectPortLabel)
+        root.addView(connectPortInput)
+        root.addView(connectButton)
+        root.addView(mirrorTextureView)
+
+        setContentView(root)
     }
 }
