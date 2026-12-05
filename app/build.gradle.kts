@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.application") version "8.1.0"
-    id("org.jetbrains.kotlin.android") version "1.8.20"
+    id("com.android.application") version "8.3.2"
+    id("org.jetbrains.kotlin.android") version "1.9.20"
 }
 
 android {
@@ -39,7 +39,7 @@ android {
     }
 
     composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.1"
+        kotlinCompilerExtensionVersion = "1.5.5"
     }
 
     packaging {
