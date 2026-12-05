@@ -7,10 +7,10 @@ pluginManagement {
     resolutionStrategy {
         eachPlugin {
             if (requested.id.id == "com.android.application") {
-                useVersion("8.0.0")
+                useVersion("8.4.0")
             }
             if (requested.id.id == "org.jetbrains.kotlin.android") {
-                useVersion("1.8.20")
+                useVersion("1.9.25")
             }
         }
     }
