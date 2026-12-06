@@ -24,7 +24,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.0'
+          gradle-version: '8.4'
 
       - name: Ensure scrcpy-server binary exists
         run: |
