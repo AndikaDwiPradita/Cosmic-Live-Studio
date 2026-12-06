@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.application") version "8.0.0"
-    id("org.jetbrains.kotlin.android") version "1.7.20"
+    id("com.android.application") version "8.3.2"
+    id("org.jetbrains.kotlin.android") version "1.9.24"
 }
 
 android {
@@ -41,18 +41,6 @@ android {
             excludes += "/META-INF/versions/9/**"
         }
     }
-
-    sourceSets {
-        getByName("main") {
-            assets {
-                srcDirs("src/main/assets")
-            }
-        }
-    }
-
-    lint {
-        disable += setOf("MissingPermission", "InlinedApi", "ObsoleteLintCustomCheck")
-    }
 }
 
 dependencies {
@@ -60,7 +48,8 @@ dependencies {
     implementation("com.google.android.material:material:1.11.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.lifecycle:lifecycle-runtime:2.6.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("com.flyfishxu:kadb:1.3.0")
     implementation("org.conscrypt:conscrypt-android:2.5.2")
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
