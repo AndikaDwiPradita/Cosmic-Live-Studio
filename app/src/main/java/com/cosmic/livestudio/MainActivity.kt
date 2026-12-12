@@ -21,9 +21,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import com.cosmic.livestudio.adb.AdbConnection
-import com.cosmic.livestudio.adb.AdbKeyManager
-import com.cosmic.livestudio.adb.AdbPairingClient
+import com.cosmic.livestudio.adb.KadbManager
 import com.cosmic.livestudio.adb.ScrcpyController
 import com.cosmic.livestudio.media.H264DecoderView
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +34,7 @@ import java.io.FileOutputStream
 
 // ------------------------------------------------------------
 // Cosmic Live Studio — MIRROR // ADB (client-only)
-// UI monokrom OLED + logika pairing, push server, streaming.
+// UI monokrom OLED + logika pairing, push server, streaming via Kadb.
 // ------------------------------------------------------------
 class MainActivity : AppCompatActivity() {
 
@@ -93,7 +91,7 @@ class MainActivity : AppCompatActivity() {
     // State
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var scrcpy: ScrcpyController? = null
-    private var adb: AdbConnection? = null
+    private val kadbManager = KadbManager()
     private var lastW = 1080
     private var lastH = 2400
 
@@ -418,26 +416,25 @@ class MainActivity : AppCompatActivity() {
         setBusy(pairBtn, true)
 
         scope.launch {
-            val result = try {
-                AdbPairingClient(this@MainActivity, ip, port, code).pair()
-            } catch (e: Exception) {
-                log("Pairing exception: ${e.message}"); null
-            }
-            runOnUiThread {
-                setBusy(pairBtn, false)
-                when (result) {
-                    is AdbPairingClient.PairingResult.Paired -> {
+            try {
+                kadbManager.ensureKeyPair()
+                val ok = kadbManager.pair(ip, port, code)
+                runOnUiThread {
+                    setBusy(pairBtn, false)
+                    if (ok) {
                         updateStatus("PAIRED", OK_GREEN)
                         log("✔ Pairing sukses. Siap connect.")
                         Toast.makeText(this@MainActivity, "Paired ✔", Toast.LENGTH_SHORT).show()
-                    }
-                    is AdbPairingClient.PairingResult.Failed -> {
+                    } else {
                         updateStatus("PAIR FAILED", ERR_RED)
-                        log("�’ Pairing gagal. Cek IP / Port / Kode di HP 1.")
+                        log("✘ Pairing gagal. Cek IP / Port / Kode di HP 1.")
                     }
-                    else -> {
-                        updateStatus("PAIR FAILED", ERR_RED)
-                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    setBusy(pairBtn, false)
+                    updateStatus("PAIR FAILED", ERR_RED)
+                    log("✘ Pairing exception: ${e.message}")
                 }
             }
         }
@@ -462,42 +459,40 @@ class MainActivity : AppCompatActivity() {
 
         scope.launch {
             try {
-                // 1. kunci ADB
-                AdbKeyManager.loadOrGenerateKeyPair(applicationContext)
-                log("ADB key pair siap.")
-
-                // 2. koneksi ADB
-                adb = AdbConnection(applicationContext, ip, port)
-                if (adb?.connect(useTls = true) != true) {
+                kadbManager.ensureKeyPair()
+                val connected = kadbManager.connect(ip, port)
+                if (!connected) {
                     throw Exception("Gagal konek ADB ke $ip:$port")
                 }
-                log("ADB tersambung.")
+                log("ADB tersambung via Kadb.")
 
-                // 3. salin scrcpy-server.jar dari assets
+                // salin scrcpy-server.jar dari assets
                 val local = File(cacheDir, "scrcpy-server.jar")
                 extractAsset("scrcpy-server.jar", local)
                 log("scrcpy-server.jar: ${local.length()} bytes")
 
-                // 4. push ke device
+                // push ke device
                 val remote = "/data/local/tmp/scrcpy-server.jar"
-                val pushed = adb?.syncPush(local.absolutePath, remote) ?: false
-                log(if (pushed) "✔ Server ter-push." else "⚠ Push server gagal (lanjut).")
+                kadbManager.pushFile(local.absolutePath, remote)
+                log("✔ Server ter-push ke $remote.")
 
-                // 5. jalankan server (best-effort)
+                // jalankan server
                 val args = buildString {
                     append("CLASSPATH=$remote app_process / com.genymobile.scrcpy.Server 2.7 ")
                     append("log_level=info audio=${audioSwitch.isChecked} ")
                     if (maxSize > 0) append("max_size=$maxSize ")
                     append("max_fps=$fps video_bit_rate=${bitrate * 1_000_000} ")
                 }
-                val out = adb?.shell(args)
-                log("server: ${out?.take(160) ?: "started"}")
+                val out = kadbManager.shell(args)
+                log("server: ${out.take(160).ifEmpty { "started" }}")
 
-                // 6. stream
+                // buka stream scrcpy
+                val stream = kadbManager.openStream("localabstract:scrcpy") ?: throw Exception("Gagal membuka stream scrcpy")
                 decoderView.setVideoSize(if (maxSize > 0) maxSize else 1080, if (maxSize > 0) (maxSize * 20 / 9) else 2400)
+
                 scrcpy = ScrcpyController(
-                    host = ip,
-                    port = port,
+                    source = stream.source,
+                    sink = stream.sink,
                     onFrame = { data, w, h ->
                         if (w > 0 && h > 0) { lastW = w; lastH = h; decoderView.setVideoSize(w, h) }
                         decoderView.feedFrame(data)
@@ -531,8 +526,7 @@ class MainActivity : AppCompatActivity() {
         scope.launch {
             try { scrcpy?.stop() } catch (_: Exception) {}
             scrcpy = null
-            try { adb?.close() } catch (_: Exception) {}
-            adb = null
+            try { kadbManager.close() } catch (_: Exception) {}
             runOnUiThread {
                 hideMirror()
                 updateStatus("DISCONNECTED", TEXT_SECONDARY)
@@ -800,7 +794,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         try { scrcpy?.stop() } catch (_: Exception) {}
-        try { adb?.close() } catch (_: Exception) {}
+        try { kadbManager.close() } catch (_: Exception) {}
         scope.cancel()
     }
 }
