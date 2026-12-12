@@ -541,10 +541,12 @@ class MainActivity : AppCompatActivity() {
         if (lastW <= 0 || lastH <= 0) return false
         val nx = (event.x / v.width) * lastW
         val ny = (event.y / v.height) * lastH
+        val intX = (nx * 10000).toInt()  // Scale to integer coordinate as required by scrcpy protocol
+        val intY = (ny * 10000).toInt()  // Scale to integer coordinate as required by scrcpy protocol
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> ctrl.injectTouch(0, nx, ny)
-            MotionEvent.ACTION_MOVE -> ctrl.injectTouch(2, nx, ny)
-            MotionEvent.ACTION_UP -> ctrl.injectTouch(1, nx, ny)
+            MotionEvent.ACTION_DOWN -> ctrl.injectTouch(0, intX, intY)
+            MotionEvent.ACTION_MOVE -> ctrl.injectTouch(2, intX, intY)
+            MotionEvent.ACTION_UP -> ctrl.injectTouch(1, intX, intY)
         }
         return true
     }

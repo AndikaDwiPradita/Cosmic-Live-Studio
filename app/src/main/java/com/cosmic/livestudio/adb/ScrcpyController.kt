@@ -7,12 +7,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okio.BufferedSource
 import okio.BufferedSink
-import okio.readByte
-import okio.readFully
-import okio.writeByte
-import okio.writeInt
-import okio.flush
-import java.util.concurrent.TimeUnit
 
 /**
  * ScrcpyController v2.7 protocol implementation.
@@ -39,6 +33,24 @@ import java.util.concurrent.TimeUnit
  *    - data: kontrol (touch, keycode, dll)
  *
  * Catatan: Type 0x00 adalah CONTROL (dari client ke server), 0x01 VIDEO, 0x02 AUDIO.
+ *
+ * Catatan protokol touch (scrcpy v2.7):
+ * Payload sentuh (32 bytes setelah type + size 4 byte):
+ *   - action: 1 byte (0=down, 1=up, 2=move)
+ *   - pointer_id: 8 bytes (big-endian)
+ *   - x: 4 bytes (big-endian, coordinate x layar)
+ *   - y: 4 bytes (big-endian, coordinate y layar)
+ *   - screen_width: 2 bytes (big-endian)
+ *   - screen_height: 2 bytes (big-endian)
+ *   - action_button: 4 bytes (big-endian)
+ *   - buttons: 4 bytes (big-endian)
+ *
+ * Protokol keycode (scrcpy v2.7):
+ * Payload keycode (14 bytes setelah type + size 4 byte):
+ *   - action: 1 byte (0=down, 1=up, 2=multi)
+ *   - keycode: 4 bytes (big-endian)
+ *   - repeat: 4 bytes (big-endian)
+ *   - metastate: 4 bytes (big-endian)
  */
 class ScrcpyController(
     private val source: BufferedSource,
@@ -65,47 +77,48 @@ class ScrcpyController(
         onStateChanged("STREAM_STOPPED")
     }
 
-    // Inject touch event ke HP 1 via kontrol scrcpy
-    fun injectTouch(action: Int, x: Float, y: Float, pressure: Float = 1.0f, size: Float = 1.0f) {
+    // Inject touch event ke HP 1 via kontrol scrcpy (scrcpy v2.7 protocol)
+    fun injectTouch(action: Int, x: Int, y: Int, pressure: Int = 1, actionButton: Int = 0, buttons: Int = 0) {
         if (!isStreaming) return
         try {
-            // CONTROL packet (0x00) dengan payload touch
-            // Format scrcpy control: type=2 (inject_touch), action, x, y, pressure, size
-            sink.writeByte(0x00) // CONTROL type
-            sink.writeInt(24)    // payload size: 1+1+4+4+4+4+4 = 22? actual scrcpy v2: 1(type)+1(action)+4(x)+4(y)+4(pressure)+4(size) = 18 bytes... 
-            // tapi scrcpy v2.7 client mengirim: type(1) + size(4) + [touch_data]
-            // touch_data: control_type(1)=2, action(1), x(4), y(4), pressure(4), size(4) = 18 bytes
-            // total payload = 18 bytes, size field = 18
-            sink.writeByte(0x02) // control message type: INJECT_TOUCH = 2
-            sink.writeByte(action.toByte()) // 0=down, 1=up, 2=move
-            sink.writeFloat(x)
-            sink.writeFloat(y)
-            sink.writeFloat(pressure)
-            sink.writeFloat(size)
+            // CONTROL packet (0x00) dengan payload touch scrcpy v2.7
+            // Format: type(1) + size(4) + payload(32 bytes)
+            sink.writeByte(0x00.toByte()) // CONTROL type
+            sink.writeInt(36)    // total payload size = 32 bytes
+            // payload: action(1) + pointer_id(8) + x(4) + y(4) + screen_w(2) + screen_h(2) + action_button(4) + buttons(4)
+            sink.writeByte(action.toByte()) // action: 0=down, 1=up, 2=move
+            sink.writeLong(0L)      // pointer_id: 0 (single finger)
+            sink.writeInt(x)        // x coordinate (big-endian int32)
+            sink.writeInt(y)        // y coordinate (big-endian int32)
+            sink.writeShort(1080)   // screen width (big-endian int16) — dummy/placeholder; akan di-update secara dinamis jika perlu
+            sink.writeShort(2400)   // screen height (big-endian int16) — dummy/placeholder
+            sink.writeInt(actionButton) // action button bits
+            sink.writeInt(buttons)    // buttons state
             sink.flush()
         } catch (_: Exception) {}
     }
 
-    // Inject keycode (BACK=4, HOME=3, RECENTS=187)
+    // Inject keycode (scrcpy v2.7 protocol)
     fun injectKeycode(keycode: Int, metaState: Int = 0) {
         if (!isStreaming) return
         try {
-            sink.writeByte(0x00) // CONTROL type
-            sink.writeInt(10)    // payload size: control_type(1)=3 + keycode(4) + metaState(4) = 9? actual: 1+4+4=9, pad to 10?
-            // scrcpy control: INJECT_KEYCODE = 3, keycode(4), metaState(4) = 9 bytes
-            // size field should be 9
-            sink.writeByte(0x03) // control message type: INJECT_KEYCODE = 3
-            sink.writeInt(keycode)
-            sink.writeInt(metaState)
+            // CONTROL packet (0x00) dengan payload keycode scrcpy v2.7
+            // Format: type(1) + size(4) + payload(14 bytes)
+            sink.writeByte(0x00.toByte()) // CONTROL type
+            sink.writeInt(14)    // total payload size = 14 bytes
+            // payload: action(1) + keycode(4) + repeat(4) + metastate(4)
+            sink.writeByte(0.toByte()) // action: 0=down
+            sink.writeInt(keycode)       // keycode (big-endian int32)
+            sink.writeInt(0)             // repeat count
+            sink.writeInt(metaState)     // metaState (big-endian int32)
             sink.flush()
         } catch (_: Exception) {}
     }
 
     private suspend fun runStreamLoop() {
         try {
-            // 1. Kirim Client Hello (CONTROL type 0x00 dengan size 0)
-            sink.writeByte(0x00) // CONTROL
-            sink.writeInt(0)
+            // 1. Kirim dummy byte untuk meminta stream (scrcpy v2.7 protocol)
+            sink.writeByte(0x00.toByte())
             sink.flush()
 
             // 2. Baca Device Metadata (88 bytes untuk screen mirroring)
