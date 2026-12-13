@@ -464,7 +464,15 @@ class MainActivity : AppCompatActivity() {
                 if (!kadbManager.connect(ip, port)) throw Exception("Gagal konek ADB.")
                 log("ADB tersambung.")
 
+                // Salin scrcpy-server.jar dari assets ke cache lokal
+                val local = File(cacheDir, "scrcpy-server.jar")
+                extractAsset("scrcpy-server.jar", local)
+                log("scrcpy-server.jar: ${local.length()} bytes")
+
+                // Push ke HP 1
                 val remote = "/data/local/tmp/scrcpy-server.jar"
+                kadbManager.pushFile(local.absolutePath, remote)
+                log("Server jar di-push ke $remote")
 
                 // Jalankan server di background dengan tunnel_forward=true agar server mendengarkan koneksi
                 // audio=false agar tidak perlu membuka socket audio (mencegah error urutan accept)
@@ -492,6 +500,9 @@ class MainActivity : AppCompatActivity() {
 
                 val controlStream = kadbManager.openStream("localabstract:scrcpy") ?: throw Exception("Gagal control socket")
                 log("Control socket terbuka.")
+
+                decoderView.setVideoSize(if (maxSize > 0) maxSize else 1080,
+                    if (maxSize > 0) (maxSize * 20 / 9) else 2400)
 
                 scrcpy = ScrcpyController(
                     videoSource = videoStream.source,

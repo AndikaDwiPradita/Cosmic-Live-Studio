@@ -14,11 +14,13 @@ import java.util.concurrent.TimeUnit
 /**
  * ScrcpyController v2.7 protocol implementation.
  * Memisahkan stream Video (source) dan stream Kontrol (sink).
- * Protokol berdasarkan scrcpy v2.7 ControlMessageReader:
+ * Protokol berdasarkan scrcpy v2.7:
  * - Control packet: 1 byte type + 31 bytes payload
- *   - action(1) + pointer_id(8) + x(4) + y(4) + screen_width(2) + screen_height(2) + pressure(2) + action_button(4) + buttons(4)
+ *   - INJECT_TOUCH_EVENT (type 0x02): action(1) + pointer_id(8) + x(4) + y(4) + screen_width(2) + screen_height(2) + pressure(2) + action_button(4) + buttons(4)
  * - Keycode packet: 14 bytes total (1 byte type + 13 bytes payload)
- *   - action(1) + keycode(4) + repeat(4) + meta_state(4)
+ *   - INJECT_KEYCODE: action(1) + keycode(4) + repeat(4) + meta_state(4)
+ * - Video metadata: 1 dummy byte + device_name(64) + codec_id(4) + video_size(8)
+ * - Video packets: header(12: pts_flags 8 + len 4) + payload(len bytes)
  */
 class ScrcpyController(
     private val videoSource: BufferedSource,
@@ -51,7 +53,7 @@ class ScrcpyController(
         if (!isStreaming) return
         try {
             val buf = ByteBuffer.allocate(32).order(ByteOrder.BIG_ENDIAN)
-            buf.put(0x02.toByte())              // type: INJECT_TOUCH_EVENT (1 byte)
+            buf.put(0x02.toByte())              // type: INJECT_TOUCH_EVENT
             buf.position(1)                       // payload starts at byte 1
             buf.putLong(0L)                       // pointer_id: 0 (8 bytes)
             buf.putInt(x)                         // x (4 bytes big-endian)
@@ -73,7 +75,7 @@ class ScrcpyController(
         val sink = controlSink ?: return
         if (!isStreaming) return
         try {
-            // Down event
+            // Down event (14 bytes total: 1 type + 13 payload)
             val down = ByteBuffer.allocate(14).order(ByteOrder.BIG_ENDIAN)
             down.put(0x00.toByte())              // type: INJECT_KEYCODE
             down.put(0.toByte())                 // action: down
@@ -95,23 +97,41 @@ class ScrcpyController(
 
     private suspend fun runStreamLoop() {
         try {
-            // 1. Metadata dari video source (hanya sekali di awal)
+            // --- Metadata dari video source ---
+            // Urutan byte di video socket (tunnel_forward=true mode):
+            //   byte 0: dummy byte (0x00) untuk mendeteksi koneksi
+            //   bytes 1-64: device name (64 bytes null-padded)
+            //   bytes 65-68: codec ID (4 bytes big-endian)
+            //   bytes 69-76: video width & height (8 bytes big-endian: width first, height second)
+            //   bytes 77+: video packet stream (header 12 bytes: pts_flags 8 + len 4, lalu payload)
+
+            // 1. Baca dummy byte
+            val dummy = videoSource.readByte().toInt() and 0xFF
+            if (dummy != 0) {
+                onStateChanged("WARNING: dummy byte expected but got ${dummy.toByte()}, continuing anyway")
+            }
+
+            // 2. Baca device name (64 bytes)
             val nameBuf = ByteArray(64)
             videoSource.readFully(nameBuf)
             val deviceName = String(nameBuf, Charsets.UTF_8).trimEnd('\u0000', ' ')
             onStateChanged("DEVICE: $deviceName")
 
+            // 3. Baca codec ID (4 bytes)
             val codecBuf = ByteArray(4)
             videoSource.readFully(codecBuf)
             val codecId = intBE(codecBuf, 0)
 
+            // 4. Baca video size (8 bytes: width 4 + height 4)
             val sizeBuf = ByteArray(8)
             videoSource.readFully(sizeBuf)
             val vw = intBE(sizeBuf, 0)
             val vh = intBE(sizeBuf, 4)
             onStateChanged("STREAMING: ${vw}x${vh}")
 
-            // 2. Loop baca paket video (header 12 bytes: pts_flags 8 + len 4, lalu payload)
+            // 3. Loop baca paket video
+            // Setiap paket memiliki header 12 bytes: pts_flags (8 bytes) + len (4 bytes BIG-ENDIAN)
+            // Diikuti oleh [len] bytes payload.
             while (isStreaming) {
                 val header = ByteArray(12)
                 videoSource.readFully(header)
