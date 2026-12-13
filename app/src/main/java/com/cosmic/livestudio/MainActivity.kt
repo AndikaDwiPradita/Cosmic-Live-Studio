@@ -382,9 +382,8 @@ class MainActivity : AppCompatActivity() {
         hudText.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         hudBar.addView(hudText)
 
-        val disc = ghostButton("DISCONNECT")
-        disc.setOnClickListener { doDisconnect() }
-        hudBar.addView(disc)
+        // Tombol DISCONNECT dihapus dari HUD agar tidak menghalangi video
+
         mirrorContainer.addView(hudBar)
 
         // Bottom dock
@@ -1062,3 +1061,4 @@ class MainActivity : AppCompatActivity() {
         scope.cancel()
     }
 }
+                                                                                                                                                                                                                  
