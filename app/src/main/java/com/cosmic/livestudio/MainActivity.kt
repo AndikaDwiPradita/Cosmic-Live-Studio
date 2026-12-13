@@ -1,6 +1,5 @@
 package com.cosmic.livestudio
 
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -24,6 +23,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.cosmic.livestudio.adb.KadbManager
 import com.cosmic.livestudio.adb.ScrcpyController
 import com.cosmic.livestudio.media.H264DecoderView
+import com.flyfishxu.kadb.stream.AdbStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 // ------------------------------------------------------------
 // Cosmic Live Studio — MIRROR // ADB (client-only)
@@ -95,6 +96,9 @@ class MainActivity : AppCompatActivity() {
     private val kadbManager = KadbManager()
     private var lastW = 1080
     private var lastH = 2400
+    private var connectJobRunning = false
+    private var autoReconnectCount = 0
+    private var userDisconnected = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -281,13 +285,6 @@ class MainActivity : AppCompatActivity() {
         // Switches
         touchSwitch = switchRow(card, "Remote Touch Control", "Kendalikan layar HP 1 dari HP 2", true)
         screenSwitch = switchRow(card, "Turn Off HP 1 Screen", "Hemat baterai saat mirror", false)
-        // Forward audio disabled untuk build ini (membutuhkan socket audio & decode PCM).
-        val audioHint = TextView(this)
-        audioHint.text = "AUDIO · video-only build (audio forwarding menyusul update)"
-        audioHint.setTextColor(TEXT_MUTED)
-        audioHint.textSize = 9f
-        audioHint.setTypeface(Typeface.MONOSPACE)
-        card.addView(audioHint)
 
         connectBtn = primaryButton("CONNECT & MIRROR")
         connectBtn.setOnClickListener { doConnect() }
@@ -451,6 +448,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun doConnect() {
+        if (connectJobRunning) { log("Connect sedang berjalan."); return }
         val ip = ipInput.text.toString().trim()
         val port = connectPortInput.text.toString().trim().toIntOrNull()
         if (ip.isEmpty() || port == null || port !in 1024..65535) {
@@ -458,109 +456,198 @@ class MainActivity : AppCompatActivity() {
         }
         if (scrcpy != null) { log("Sudah streaming."); return }
 
-        val resLabel = listOf("720P", "1080P", "NATIVE")[resIndex]
-        val fps = if (fpsIndex == 1) 60 else 30
-        val bitrate = bitrateSeek.progress
-        val maxSize = when (resIndex) { 0 -> 1280; 1 -> 1920; else -> 0 }
-
+        userDisconnected = false
+        autoReconnectCount = 0
         updateStatus("CONNECTING…", TEXT_SECONDARY)
         log("Connect $ip:$port […]")
         setBusy(connectBtn, true)
+        connectJobRunning = true
 
         scope.launch {
-            try {
-                kadbManager.ensureKeyPair()
-                if (!kadbManager.connect(ip, port)) throw Exception("Gagal konek ADB.")
-                log("ADB tersambung.")
+            val resLabel = listOf("720P", "1080P", "NATIVE")[resIndex]
+            val fps = if (fpsIndex == 1) 60 else 30
+            val bitrate = bitrateSeek.progress
+            val maxSize = when (resIndex) { 0 -> 1280; 1 -> 1920; else -> 0 }
 
-                // Salin scrcpy-server.jar dari assets ke cache lokal
-                val local = File(cacheDir, "scrcpy-server.jar")
-                extractAsset("scrcpy-server.jar", local)
-                log("scrcpy-server.jar: ${local.length()} bytes")
-
-                // Push ke HP 1
-                val remote = "/data/local/tmp/scrcpy-server.jar"
-                kadbManager.pushFile(local.absolutePath, remote)
-                log("Server jar di-push ke $remote")
-
-                // Jalankan server di background dengan tunnel_forward=true agar server mendengarkan koneksi
-                // audio=false agar tidak perlu membuka socket audio (mencegah error urutan accept)
-                val args = "CLASSPATH=$remote app_process / com.genymobile.scrcpy.Server 2.7 " +
-                           "tunnel_forward=true control=true audio=false " +
-                           "max_size=$maxSize max_fps=$fps video_bit_rate=${bitrate * 1_000_000}"
-
-                // Jalankan command shell dengan redirect output ke file log dan background dengan &
-                val shellCmd = "$args > /data/local/tmp/scrcpy.log 2>&1 &"
-                kadbManager.shell(shellCmd)
-                log("Server command sent.")
-
-                // Tunggu server inisialisasi & membuka socket abstract
-                delay(1500)
-
-                // Diagnostik: catat log server jika switch "Server Debug Log" aktif
-                if (serverDebug.isChecked) {
-                    try {
-                        val serverLog = kadbManager.shell("cat /data/local/tmp/scrcpy.log").trim()
-                        if (serverLog.isNotEmpty()) {
-                            log("Server log:\n$serverLog")
-                        }
-                    } catch (_: Exception) {}
+            var ok = false
+            var attempt = 0
+            while (attempt < 2 && !ok && !userDisconnected) {
+                attempt++
+                if (attempt > 1) {
+                    log("↻ Retry connect (percobaan $attempt)…")
+                    delay(1200)
                 }
-
-                log("Opening sockets (video then control)...")
-                val videoStream = kadbManager.openStream("localabstract:scrcpy") ?: throw Exception("Gagal video socket")
-                log("Video socket terbuka.")
-
-                val controlStream = kadbManager.openStream("localabstract:scrcpy") ?: throw Exception("Gagal control socket")
-                log("Control socket terbuka.")
-
-                // Jangan setVideoSize dummy di sini; tunggu header ukuran asli dari server (onVideoSize)
-                // supaya decoder tidak dikonfigurasi dengan rasio salah.
-
-                scrcpy = ScrcpyController(
-                    videoSource = videoStream.source,
-                    controlSink = controlStream.sink,
-                    onVideoSize = { w, h ->
-                        decoderView.setVideoSize(w, h)
-                        lastW = w
-                        lastH = h
-                    },
-                    onConfig = { config ->
-                        decoderView.setCodecConfig(config)
-                        log("Server config diterima (${config.size} byte)")
-                    },
-                    onFrame = { data, ptsUs, keyFrame ->
-                        decoderView.feedFrame(data, ptsUs, keyFrame)
-                    },
-                    onStateChanged = { state ->
-                        log("stream: $state")
-                        if (state.startsWith("STREAMING")) {
-                            updateStatus("STREAMING", OK_GREEN)
-                            runOnUiThread {
-                                hudText.text = "$ip · $resLabel · $fps FPS · $bitrate Mbps"
-                            }
-                        }
-                    }
-                )
-                scrcpy?.start(scope)
-
-                runOnUiThread {
-                    setBusy(connectBtn, false)
-                    showMirror()
-                }
-            } catch (e: Exception) {
-                log("✘ ${e.message}")
+                ok = runConnect(ip, port, resLabel, fps, bitrate, maxSize)
+            }
+            connectJobRunning = false
+            if (!ok && !userDisconnected) {
                 updateStatus("ERROR", ERR_RED)
                 runOnUiThread { setBusy(connectBtn, false) }
             }
         }
     }
 
+    /**
+     * Satu percobaan connect penuh. Return true bila stream benar-benar berjalan
+     * (status STREAMING tercapai dalam batas waktu).
+     */
+    private suspend fun runConnect(
+        ip: String,
+        port: Int,
+        resLabel: String,
+        fps: Int,
+        bitrate: Int,
+        maxSize: Int
+    ): Boolean {
+        val streaming = AtomicBoolean(false)
+        val failed = AtomicBoolean(false)
+
+        try {
+            // 1. Koneksi ADB: satu untuk video/utama, satu terpisah untuk kontrol.
+            //    Pemisahan mencegah race SSLEngine (unwrap video vs wrap kontrol).
+            kadbManager.ensureKeyPair()
+            if (!kadbManager.connect(ip, port)) throw Exception("Gagal konek ADB (utama).")
+            log("ADB utama tersambung.")
+
+            if (!kadbManager.connectControl(ip, port)) throw Exception("Gagal konek ADB (kontrol).")
+            log("ADB kontrol tersambung.")
+
+            // 2. Salin scrcpy-server.jar dari assets ke cache lokal
+            val local = File(cacheDir, "scrcpy-server.jar")
+            extractAsset("scrcpy-server.jar", local)
+            log("scrcpy-server.jar: ${local.length()} bytes")
+
+            // 3. Push ke HP 1
+            val remote = "/data/local/tmp/scrcpy-server.jar"
+            kadbManager.pushFile(local.absolutePath, remote)
+            log("Server jar di-push ke $remote")
+
+            // 4. Jalankan server scrcpy v2.7 di background.
+            //    tunnel_forward=true → server/listen di localabstract:scrcpy (kita pakai OPEN).
+            //    audio=false → tidak perlu socket audio (menghindari accept blocking).
+            val args = "CLASSPATH=$remote app_process / com.genymobile.scrcpy.Server 2.7 " +
+                       "tunnel_forward=true control=true audio=false " +
+                       "max_size=$maxSize max_fps=$fps video_bit_rate=${bitrate * 1_000_000}"
+
+            val shellCmd = "$args > /data/local/tmp/scrcpy.log 2>&1 &"
+            kadbManager.shell(shellCmd)
+            log("Server command sent.")
+
+            // 5. Tunggu server siap, lalu baca log untuk diagnostik
+            delay(1200)
+
+            if (serverDebug.isChecked) {
+                try {
+                    val serverLog = kadbManager.shell("cat /data/local/tmp/scrcpy.log").trim()
+                    if (serverLog.isNotEmpty()) log("Server log:\n$serverLog")
+                } catch (_: Exception) {}
+            }
+
+            // 6. Tampilkan mirror & tunggu TextureView surface siap sebelum streaming,
+            //    supaya frame pertama tidak terbuang.
+            runOnUiThread {
+                setBusy(connectBtn, false)
+                showMirror()
+            }
+            var waited = 0
+            while (!decoderView.isSurfaceReady && waited < 2500) {
+                delay(50)
+                waited += 50
+            }
+            log(if (decoderView.isSurfaceReady) "Surface decoder siap." else "Surface decoder belum siap, lanjut.")
+
+            // 7. Buka stream VIDEO (retry polling karena server mungkin belum bind socket)
+            log("Opening video socket…")
+            val videoStream = openVideoStreamWithRetry() ?: throw Exception("Gagal video socket")
+            log("Video socket terbuka.")
+
+            // 8. Buka stream KONTROL (koneksi terpisah)
+            log("Opening control socket…")
+            val controlStream = kadbManager.openControlStream("localabstract:scrcpy")
+                ?: throw Exception("Gagal control socket")
+            log("Control socket terbuka.")
+
+            // 9. Controller scrcpy
+            scrcpy = ScrcpyController(
+                videoSource = videoStream.source,
+                controlSink = controlStream.sink,
+                onVideoSize = { w, h ->
+                    decoderView.setVideoSize(w, h)
+                    lastW = w
+                    lastH = h
+                },
+                onConfig = { config ->
+                    decoderView.setCodecConfig(config)
+                    log("Server config diterima (${config.size} byte)")
+                },
+                onFrame = { data, ptsUs, keyFrame ->
+                    decoderView.feedFrame(data, ptsUs, keyFrame)
+                },
+                onStateChanged = { state ->
+                    log("stream: $state")
+                    when {
+                        state.startsWith("STREAMING") -> {
+                            streaming.set(true)
+                            updateStatus("STREAMING", OK_GREEN)
+                            runOnUiThread {
+                                hudText.text = "$ip · $resLabel · $fps FPS · $bitrate Mbps"
+                            }
+                        }
+                        state.startsWith("STREAM_ERROR") -> {
+                            failed.set(true)
+                            updateStatus("STREAM ERROR", ERR_RED)
+                        }
+                    }
+                }
+            )
+            scrcpy?.start(scope)
+
+            // 10. Tunggu status STREAMING (batas 10 detik)
+            val deadline = System.currentTimeMillis() + 10_000
+            while (System.currentTimeMillis() < deadline) {
+                if (streaming.get()) return true
+                if (failed.get()) return false
+                if (userDisconnected) return false
+                delay(100)
+            }
+            log("✘ Stream tidak menghasilkan frame dalam 10 detik.")
+            return false
+        } catch (e: Exception) {
+            log("✘ ${e.message ?: e.toString()}")
+            updateStatus("ERROR", ERR_RED)
+            return false
+        } finally {
+            if (!streaming.get()) {
+                // Bersihkan sesi yang gagal supaya retry bisa lewat dengan koneksi baru.
+                try { scrcpy?.stop() } catch (_: Exception) {}
+                scrcpy = null
+                kadbManager.close()
+            }
+        }
+    }
+
+    /** Polling buka stream video ADB sampai berhasil (maks ~10 detik). */
+    private suspend fun openVideoStreamWithRetry(): AdbStream? {
+        var attempt = 0
+        while (attempt < 20) {
+            attempt++
+            val stream = try {
+                kadbManager.openVideoStream("localabstract:scrcpy")
+            } catch (_: Exception) {
+                null
+            }
+            if (stream != null) return stream
+            delay(400)
+        }
+        return null
+    }
+
     private fun doDisconnect() {
+        userDisconnected = true
         scope.launch {
             try { scrcpy?.stop() } catch (_: Exception) {}
             scrcpy = null
-            try { kadbManager.close() } catch (_: Exception) {}
+            kadbManager.close()
             runOnUiThread {
                 hideMirror()
                 updateStatus("DISCONNECTED", TEXT_SECONDARY)
@@ -572,16 +659,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleTouch(v: View, event: MotionEvent): Boolean {
         val ctrl = scrcpy ?: return false
+        if (!touchSwitch.isChecked) return false
         if (lastW <= 0 || lastH <= 0) return false
+        if (v.width <= 0 || v.height <= 0) return false
         val nx = (event.x / v.width) * lastW
         val ny = (event.y / v.height) * lastH
-        // nx/ny sudah dalam koordinat piksel layar HP 1 (int). Kirim langsung ke injectTouch.
         val intX = nx.toInt()
         val intY = ny.toInt()
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> ctrl.injectTouch(0, intX, intY)
-            MotionEvent.ACTION_MOVE -> ctrl.injectTouch(2, intX, intY)
-            MotionEvent.ACTION_UP -> ctrl.injectTouch(1, intX, intY)
+            MotionEvent.ACTION_DOWN -> ctrl.injectTouch(0, intX, intY, 0xFFFF)
+            MotionEvent.ACTION_MOVE -> ctrl.injectTouch(2, intX, intY, 0xFFFF)
+            MotionEvent.ACTION_UP -> ctrl.injectTouch(1, intX, intY, 0)
         }
         return true
     }
@@ -831,7 +919,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         try { scrcpy?.stop() } catch (_: Exception) {}
-        try { kadbManager.close() } catch (_: Exception) {}
+        kadbManager.close()
         scope.cancel()
     }
 }

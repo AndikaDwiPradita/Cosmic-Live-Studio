@@ -2,18 +2,28 @@ package com.cosmic.livestudio.adb
 
 import com.flyfishxu.kadb.Kadb
 import com.flyfishxu.kadb.cert.KadbCert
+import com.flyfishxu.kadb.stream.AdbStream
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Wrapper di atas library Kadb 1.3.0 yang mengimplementasikan protokol ADB biner asli
- * (bukan placeholder socket teks). Digunakan untuk pairing Wireless Debugging,
- * koneksi ADB, push file, eksekusi shell, dan port forwarding.
+ * Wrapper di atas library Kadb 1.3.0.
+ *
+ * Desain koneksi:
+ *   - videoKadb  : koneksi ADB utama (pairing, shell, push, dan stream VIDEO)
+ *   - controlKadb: koneksi ADB terpisah untuk stream KONTROL
+ *
+ * Alasan pemisahan: satu instance Kadb (= satu TCP/TLS channel dengan satu SSLEngine) tidak
+ * aman jika diakses secara bersamaan dari dua thread. Thread pembaca video memanggil
+ * engine.unwrap() sambil thread kontrol memanggil engine.wrap(); SSLEngine Java rusak dan
+ * mengeluarkan "TLS write returned -1". Dengan dua koneksi terpisah, masing-masing SSLEngine
+ * hanya digunakan oleh satu arah aliran, sehingga race condition tidak terjadi.
  */
 class KadbManager {
 
-    private var kadb: Kadb? = null
+    private var videoKadb: Kadb? = null    // ADB utama: pairing/shell/push + stream video
+    private var controlKadb: Kadb? = null  // stream kontrol terpisah
 
     // Pastikan kunci RSA ADB tersedia (digunakan oleh Kadb secara otomatis saat pair & connect)
     suspend fun ensureKeyPair() = withContext(Dispatchers.IO) {
@@ -34,20 +44,40 @@ class KadbManager {
         }
     }
 
-    // Koneksi ADB ke HP 1 (membutuhkan pasangan sudah di-pair)
+    // Koneksi ADB utama (untuk shell, push, dan stream video)
     suspend fun connect(host: String, port: Int): Boolean = withContext(Dispatchers.IO) {
         try {
-            kadb = Kadb.create(host, port)
+            videoKadb = Kadb.create(host, port)
             true
         } catch (e: Exception) {
             false
         }
     }
 
+    // Koneksi ADB terpisah untuk stream kontrol
+    suspend fun connectControl(host: String, port: Int): Boolean = withContext(Dispatchers.IO) {
+        try {
+            controlKadb = Kadb.create(host, port)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // Buka stream VIDEO ke destination (contoh: "localabstract:scrcpy")
+    suspend fun openVideoStream(destination: String): AdbStream? = withContext(Dispatchers.IO) {
+        videoKadb?.open(destination)
+    }
+
+    // Buka stream KONTROL ke destination
+    suspend fun openControlStream(destination: String): AdbStream? = withContext(Dispatchers.IO) {
+        controlKadb?.open(destination)
+    }
+
     // Push file lokal ke HP 1 (protokol ADB SYNC)
     suspend fun pushFile(localPath: String, remotePath: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            kadb?.push(File(localPath), remotePath)
+            videoKadb?.push(File(localPath), remotePath)
             true
         } catch (e: Exception) {
             false
@@ -56,27 +86,24 @@ class KadbManager {
 
     // Jalankan perintah shell di HP 1
     suspend fun shell(command: String): String = withContext(Dispatchers.IO) {
-        kadb?.shell(command)?.output ?: ""
+        videoKadb?.shell(command)?.output ?: ""
     }
 
     // Forward port TCP lokal (HP 2) ke port TCP di HP 1
     suspend fun tcpForward(localPort: Int, remotePort: Int): Boolean = withContext(Dispatchers.IO) {
         try {
-            kadb?.tcpForward(localPort, remotePort)
+            videoKadb?.tcpForward(localPort, remotePort)
             true
         } catch (e: Exception) {
             false
         }
     }
 
-    // Buka stream ADB langsung ke destination (contoh: "localabstract:scrcpy")
-    suspend fun openStream(destination: String) = withContext(Dispatchers.IO) {
-        kadb?.open(destination)
-    }
-
-    fun getKadb(): Kadb? = kadb
-
+    /** Tutup semua koneksi ADB dengan benar. */
     fun close() {
-        kadb = null
+        try { videoKadb?.close() } catch (_: Exception) {}
+        try { controlKadb?.close() } catch (_: Exception) {}
+        videoKadb = null
+        controlKadb = null
     }
 }
