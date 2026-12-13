@@ -1062,4 +1062,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         try { scrcpy?.stop() } catch (_: Exception) {}
-        kadbMan
+        kadbManager.close()
+        scope.cancel()
+    }
+}
