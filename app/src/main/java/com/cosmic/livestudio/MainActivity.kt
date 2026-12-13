@@ -97,7 +97,11 @@ class MainActivity : AppCompatActivity() {
     // State
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var scrcpy: ScrcpyController? = null
-    private val kadbManager = KadbManager()
+    // Same preferences used for settings; key pair disimpan berdampingan agar ADB wireless
+    // tetap di-authorized setelah aplikasi ditutup & dibuka ulang.
+    private val kadbManager by lazy {
+        KadbManager(getSharedPreferences("cosmic_live_studio", MODE_PRIVATE))
+    }
     private var lastW = 1080
     private var lastH = 2400
     private var connectJobRunning = false

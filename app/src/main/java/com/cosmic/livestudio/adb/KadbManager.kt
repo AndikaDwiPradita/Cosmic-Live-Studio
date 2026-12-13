@@ -1,5 +1,6 @@
 package com.cosmic.livestudio.adb
 
+import android.content.SharedPreferences
 import com.flyfishxu.kadb.Kadb
 import com.flyfishxu.kadb.cert.KadbCert
 import com.flyfishxu.kadb.stream.AdbStream
@@ -20,18 +21,29 @@ import kotlinx.coroutines.withContext
  * mengeluarkan "TLS write returned -1". Dengan dua koneksi terpisah, masing-masing SSLEngine
  * hanya digunakan oleh satu arah aliran, sehingga race condition tidak terjadi.
  */
-class KadbManager {
+class KadbManager(private val prefs: SharedPreferences) {
 
     private var videoKadb: Kadb? = null    // ADB utama: pairing/shell/push + stream video
     private var controlKadb: Kadb? = null  // stream kontrol terpisah
 
-    // Pastikan kunci RSA ADB tersedia (digunakan oleh Kadb secara otomatis saat pair & connect)
+    // Pastikan kunci RSA ADB tersedia (digunakan oleh Kadb secara otomatis saat pair & connect).
+    // Key pair disimpan di SharedPreferences agar tetap valid setelah aplikasi ditutup & dibuka.
     suspend fun ensureKeyPair() = withContext(Dispatchers.IO) {
-        try {
-            KadbCert.getOrError()
-        } catch (_: IllegalStateException) {
-            KadbCert.get()
+        val savedCert = prefs.getString("adb_cert", null)
+        val savedKey = prefs.getString("adb_key", null)
+        if (!savedCert.isNullOrEmpty() && !savedKey.isNullOrEmpty()) {
+            try {
+                KadbCert.set(savedCert.toByteArray(), savedKey.toByteArray())
+                return@withContext
+            } catch (_: Exception) {
+                // korpus gagal → generate baru
+            }
         }
+        val (cert, key) = try { KadbCert.getOrError() } catch (_: IllegalStateException) { KadbCert.get() }
+        prefs.edit()
+            .putString("adb_cert", String(cert))
+            .putString("adb_key", String(key))
+            .apply()
     }
 
     // Pairing Wireless Debugging ke HP 1 (TLS 1.3 + SPAKE2+ via 6-digit kode)
