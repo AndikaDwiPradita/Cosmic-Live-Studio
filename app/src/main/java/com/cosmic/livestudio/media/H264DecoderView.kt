@@ -174,12 +174,14 @@ class H264DecoderView(context: Context) : TextureView(context), TextureView.Surf
                 synchronized(lock) {
                     val index = c.dequeueInputBuffer(20_000)
                     if (index >= 0) {
-                        val buf = c.getInputBuffer(index) ?: continue
-                        buf.clear()
-                        buf.put(item.data)
-                        val flags = if (item.keyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                        c.queueInputBuffer(index, 0, item.data.size, item.ptsUs, flags)
-                        submitted++
+                        val buf = c.getInputBuffer(index)
+                        if (buf != null) {
+                            buf.clear()
+                            buf.put(item.data)
+                            val flags = if (item.keyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                            c.queueInputBuffer(index, 0, item.data.size, item.ptsUs, flags)
+                            submitted++
+                        }
                     }
                     drainOutputLocked(c)
                 }
