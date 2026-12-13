@@ -73,7 +73,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var connectPortInput: EditText
     private lateinit var serverDebug: Switch
     private lateinit var connectBtn: Button
-    private lateinit var disconnectBtn: Button
     private lateinit var logText: TextView
 
     // Stream options
@@ -90,6 +89,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var decoderView: H264DecoderView
     private lateinit var hudText: TextView
 
+    // Reconnect overlay
+    private lateinit var reconnectContainer: FrameLayout
+    private lateinit var reconnectInfo: TextView
+    private lateinit var reconnectBtn: Button
+
     // State
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var scrcpy: ScrcpyController? = null
@@ -99,6 +103,13 @@ class MainActivity : AppCompatActivity() {
     private var connectJobRunning = false
     private var autoReconnectCount = 0
     private var userDisconnected = false
+
+    // Last used connection params (for reconnect page)
+    private var lastIp = ""
+    private var lastPort = 0
+    private var lastResIndex = 1
+    private var lastFpsIndex = 1
+    private var lastBitrate = 8
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -138,6 +149,7 @@ class MainActivity : AppCompatActivity() {
 
         root.addView(mainColumn)
         root.addView(buildMirrorContainer())
+        root.addView(buildReconnectOverlay())
 
         setContentView(root)
         updateStatus("DISCONNECTED", TEXT_SECONDARY)
@@ -290,11 +302,6 @@ class MainActivity : AppCompatActivity() {
         connectBtn.setOnClickListener { doConnect() }
         card.addView(connectBtn)
 
-        disconnectBtn = ghostButton("DISCONNECT")
-        disconnectBtn.visibility = View.GONE
-        disconnectBtn.setOnClickListener { doDisconnect() }
-        card.addView(disconnectBtn)
-
         return card
     }
 
@@ -401,6 +408,126 @@ class MainActivity : AppCompatActivity() {
         return mirrorContainer
     }
 
+    private fun buildReconnectOverlay(): View {
+        reconnectContainer = FrameLayout(this)
+        reconnectContainer.setBackgroundColor(0xAA000000.toInt())
+        reconnectContainer.visibility = View.GONE
+        reconnectContainer.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        )
+
+        // Center card
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = box(SURFACE_CARD, BORDER_SUBTLE, 20)
+        card.setPadding(dp(24), dp(32), dp(24), dp(32))
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        card.layoutParams = lp
+
+        val title = TextView(this)
+        title.text = "KONEKS TERPUTUS"
+        title.setTextColor(ERR_RED)
+        title.textSize = 20f
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        title.setGravity(Gravity.CENTER)
+        card.addView(title)
+
+        // Info text
+        reconnectInfo = TextView(this)
+        reconnectInfo.text = "Koneksi terputus. Coba reconnect?"
+        reconnectInfo.setTextColor(TEXT_PRIMARY)
+        reconnectInfo.textSize = 14f
+        reconnectInfo.setTypeface(Typeface.MONOSPACE)
+        reconnectInfo.setGravity(Gravity.CENTER)
+        reconnectInfo.setPadding(0, dp(16), 0, dp(16))
+        card.addView(reconnectInfo)
+
+        // Last used settings preview
+        val lastUsed = LinearLayout(this)
+        lastUsed.orientation = LinearLayout.HORIZONTAL
+        lastUsed.gravity = Gravity.CENTER
+        lastUsed.setPadding(0, 0, 0, dp(24))
+
+        val lastLabel = TextView(this)
+        lastLabel.text = "Setting terakhir:"
+        lastLabel.setTextColor(TEXT_MUTED)
+        lastLabel.textSize = 10f
+        lastUsed.addView(lastLabel)
+
+        val lastVal = TextView(this)
+        lastVal.text = if (lastIp.isNotEmpty()) "$lastIp:$lastPort · ${listOf("720P", "1080P", "NATIVE")[lastResIndex]} · ${lastFpsIndex == 1 ? "60 FPS" : "30 FPS"} · ${lastBitrate}Mbps"
+            else "Belum pernah connect"
+        lastVal.setTextColor(TEXT_SECONDARY)
+        lastVal.textSize = 11f
+        lastVal.setTypeface(Typeface.MONOSPACE)
+        lastUsed.addView(lastVal)
+
+        card.addView(lastUsed)
+
+        // Reconnect button
+        reconnectBtn = primaryButton("RECONNECT")
+        reconnectBtn.setOnClickListener { doReconnect() }
+        card.addView(reconnectBtn)
+
+        // Manual settings button
+        val manualBtn = ghostButton("Ganti Setting")
+        manualBtn.setOnClickListener { reconnectContainer.visibility = View.GONE }
+        card.addView(manualBtn)
+
+        reconnectContainer.addView(card)
+
+        return reconnectContainer
+    }
+
+    private fun doReconnect() {
+        if (lastIp.isEmpty()) {
+            log("Belum pernah terhubung")
+            return
+        }
+        if (connectJobRunning) {
+            log("Connect sedang berjalan.")
+            return
+        }
+        log("Sedang reconnect ke $lastIp:$lastPort")
+        updateStatus("RECONNECTING...", TEXT_SECONDARY)
+        connectJobRunning = true
+        userDisconnected = false
+        reconnectContainer.visibility = View.GONE
+
+        scope.launch {
+            val resLabel = listOf("720P", "1080P", "NATIVE")[lastResIndex]
+            val fps = if (lastFpsIndex == 1) 60 else 30
+            val bitrate = lastBitrate
+            val maxSize = when (lastResIndex) { 0 -> 1280; 1 -> 1920; else -> 0 }
+
+            var ok = false
+            var attempt = 0
+            while (attempt < 2 && !ok && !userDisconnected) {
+                attempt++
+                if (attempt > 1) {
+                    log("↻ Retry reconnect (percobaan $attempt)…")
+                    delay(1200)
+                }
+                ok = runConnect(lastIp, lastPort, resLabel, fps, bitrate, maxSize)
+            }
+            connectJobRunning = false
+            if (!ok && !userDisconnected) {
+                updateStatus("ERROR", ERR_RED)
+                runOnUiThread { setBusy(connectBtn, false) }
+            }
+        }
+    }
+
+    private fun showReconnectOverlay(reason: String) {
+        runOnUiThread {
+            reconnectContainer.visibility = View.VISIBLE
+            reconnectInfo.text = reason
+            updateStatus("DISCONNECTED", ERR_RED)
+        }
+    }
+
     // ================= INTERACTION =================
     private fun doPair() {
         val ip = ipInput.text.toString().trim()
@@ -462,6 +589,13 @@ class MainActivity : AppCompatActivity() {
         log("Connect $ip:$port […]")
         setBusy(connectBtn, true)
         connectJobRunning = true
+
+        // Simpan parameter terakhir untuk reconnect
+        lastIp = ip
+        lastPort = port
+        lastResIndex = resIndex
+        lastFpsIndex = fpsIndex
+        lastBitrate = bitrateSeek.progress
 
         scope.launch {
             val resLabel = listOf("720P", "1080P", "NATIVE")[resIndex]
@@ -596,6 +730,11 @@ class MainActivity : AppCompatActivity() {
                         state.startsWith("STREAM_ERROR") -> {
                             failed.set(true)
                             updateStatus("STREAM ERROR", ERR_RED)
+                            // Tampilkan overlay reconnect untuk koneksi yang terputus
+                            if (!userDisconnected) {
+                                delay(500)
+                                showReconnectOverlay(state)
+                            }
                         }
                     }
                 }
@@ -683,7 +822,6 @@ class MainActivity : AppCompatActivity() {
     private fun hideMirror() {
         mirrorContainer.visibility = View.GONE
         mainColumn.visibility = View.VISIBLE
-        disconnectBtn.visibility = View.GONE
     }
 
     private fun updateStatus(text: String, color: Int) {
