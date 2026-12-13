@@ -6,20 +6,30 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.view.Surface
 import android.view.TextureView
+import java.nio.ByteBuffer
 
 // ------------------------------------------------------------
-// H264DecoderView: TextureView + MediaCodec hardware-accelerated decoder
-// Menerima frame H.264 mentah (Annex-B) dari stream scrcpy dan menampilkannya
-// secara langsung ke layar tanpa Compose.
+// H264DecoderView: TextureView + MediaCodec hardware-accelerated decoder.
+// Menerima packet H.264 dari scrcpy v2.7.
+//
+// Penting: packet CONFIG (SPS/PPS) HARUS masuk ke decoder sebelum frame pertama.
+// Packet itu dikirim sekali di awal stream, jadi disimpan (configData) walaupun
+// decoder/surface belum siap, lalu dipakai sebagai csd-0 saat codec dibuat.
 // ------------------------------------------------------------
 class H264DecoderView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener {
 
     private var codec: MediaCodec? = null
     private var surface: Surface? = null
-    private var width = 1080
-    private var height = 2400
     private val lock = Any()
     private var initialized = false
+
+    private var width = 0
+    private var height = 0
+    private var configData: ByteArray? = null
+
+    private var submitted = 0L
+    @Volatile
+    private var rendered = 0L
 
     var onStatusChanged: ((String) -> Unit)? = null
 
@@ -28,7 +38,10 @@ class H264DecoderView(context: Context) : TextureView(context), TextureView.Surf
     }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-        surface = Surface(st)
+        synchronized(lock) {
+            surface?.release()
+            surface = Surface(st)
+        }
         startCodec()
     }
 
@@ -36,28 +49,50 @@ class H264DecoderView(context: Context) : TextureView(context), TextureView.Surf
 
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
         stopCodec()
-        surface?.release()
-        surface = null
-        initialized = false
+        synchronized(lock) {
+            surface?.release()
+            surface = null
+        }
         return true
     }
 
-    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+        val n = ++rendered
+        if (n == 1L || n % 120L == 0L) {
+            onStatusChanged?.invoke("RENDER: $n frame tampil (input: $submitted)")
+        }
+    }
+
+    /** Jaga aspect ratio video supaya tidak gepeng di layar HP 2. */
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val availW = android.view.View.MeasureSpec.getSize(widthSpec)
+        val availH = android.view.View.MeasureSpec.getSize(heightSpec)
+        if (width in 1..10000 && height in 1..10000 && availW > 0 && availH > 0) {
+            val scale = minOf(availW.toFloat() / width, availH.toFloat() / height)
+            val w = (width * scale).toInt().coerceAtLeast(1)
+            val h = (height * scale).toInt().coerceAtLeast(1)
+            setMeasuredDimension(w, h)
+            return
+        }
+        super.onMeasure(widthSpec, heightSpec)
+    }
 
     private fun startCodec() {
-        val s = surface ?: return
         synchronized(lock) {
-            if (initialized) return
+            if (initialized || width !in 1..10000 || height !in 1..10000) return
+            val s = surface ?: return
             try {
-                val format = MediaFormat.createVideoFormat("video/avc", width, height)
-                // Frame keyframe 1080p bisa > 1 MB, buffer kecil membuat queueInputBuffer error.
+                val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+                // Keyframe 1080p bisa melebihi 1 MB.
                 format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 4 * 1024 * 1024)
-                val c = MediaCodec.createDecoderByType("video/avc")
+                configData?.let { format.setByteBuffer("csd-0", ByteBuffer.wrap(it)) }
+
+                val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 c.configure(format, s, null, 0)
                 c.start()
                 codec = c
                 initialized = true
-                onStatusChanged?.invoke("Decoder siap ${width}x${height}")
+                onStatusChanged?.invoke("Decoder siap ${width}x${height} (csd: ${if (configData != null) "ada" else "belum"})")
             } catch (e: Exception) {
                 onStatusChanged?.invoke("Decoder gagal: ${e.message ?: e.toString()}")
             }
@@ -70,54 +105,90 @@ class H264DecoderView(context: Context) : TextureView(context), TextureView.Surf
             try { codec?.release() } catch (_: Exception) {}
             codec = null
             initialized = false
+            submitted = 0
         }
     }
 
-    /** Set ukuran video dari stream. Jika ukuran berubah saat decoder jalan, restart decoder. */
+    /** Ukuran video asli dari header stream. Dipanggil sebelum packet pertama. */
     fun setVideoSize(w: Int, h: Int) {
+        if (w !in 1..10000 || h !in 1..10000) return
+        var restart = false
         synchronized(lock) {
-            if (w in 1..10000 && h in 1..10000 && (w != width || h != height)) {
+            if (w != width || h != height || !initialized) {
                 width = w
                 height = h
-                if (initialized) {
-                    try { codec?.stop() } catch (_: Exception) {}
-                    try { codec?.release() } catch (_: Exception) {}
-                    codec = null
-                    initialized = false
-                    // startCodec() dipanggil di Thread.UI setelah blok lock dilepas.
-                    post { startCodec() }
-                    onStatusChanged?.invoke("Decoder reconfigure ${width}x${height}")
-                }
+                restart = true
             }
+        }
+        if (restart) {
+            stopCodec()
+            startCodec()
+            post { requestLayout() }
         }
     }
 
     /**
-     * Masukkan satu frame H.264 (Annex-B NAL unit / access unit) ke decoder.
-     * @param ptsNs PTS dari header scrcpy dalam nanodetik. MediaCodec memakai mikrodetik.
+     * SPS/PPS (Annex-B) dari packet CONFIG scrcpy.
+     * Disimpan dulu karena packet ini dikirim sekali dan bisa tiba sebelum surface siap.
      */
-    fun feedFrame(data: ByteArray, ptsNs: Long = 0L, sync: Boolean = false) {
+    fun setCodecConfig(data: ByteArray) {
+        val copy = data.copyOf()
+        var queueNow = false
+        synchronized(lock) {
+            configData = copy
+            queueNow = initialized
+        }
+        if (queueNow) {
+            try {
+                synchronized(lock) {
+                    val c = codec ?: return
+                    val index = c.dequeueInputBuffer(20_000)
+                    if (index >= 0) {
+                        val buffer = c.getInputBuffer(index) ?: return
+                        buffer.clear()
+                        buffer.put(copy)
+                        c.queueInputBuffer(index, 0, copy.size, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+                    }
+                }
+            } catch (e: Exception) {
+                onStatusChanged?.invoke("Codec config gagal: ${e.message ?: e.toString()}")
+            }
+        } else {
+            onStatusChanged?.invoke("SPS/PPS diterima (${copy.size} byte), menunggu decoder")
+        }
+    }
+
+    /** Satu access unit H.264. `ptsUs` sudah dalam mikrodetik dari scrcpy. */
+    fun feedFrame(data: ByteArray, ptsUs: Long, keyFrame: Boolean) {
         val c = codec ?: return
+        if (!initialized) return
         try {
             synchronized(lock) {
-                val inIndex = c.dequeueInputBuffer(10_000)
-                if (inIndex >= 0) {
-                    val inBuf = c.getInputBuffer(inIndex) ?: return
-                    inBuf.clear()
-                    inBuf.put(data)
-                    val ptsUs = ptsNs / 1_000L
-                    val flags = if (sync) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                    c.queueInputBuffer(inIndex, 0, data.size, ptsUs, flags)
+                val index = c.dequeueInputBuffer(20_000)
+                if (index >= 0) {
+                    val buffer = c.getInputBuffer(index) ?: return
+                    buffer.clear()
+                    buffer.put(data)
+                    val flags = if (keyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                    c.queueInputBuffer(index, 0, data.size, ptsUs, flags)
+                    submitted++
                 }
-                val info = MediaCodec.BufferInfo()
-                var outIndex = c.dequeueOutputBuffer(info, 0)
-                while (outIndex >= 0) {
-                    c.releaseOutputBuffer(outIndex, true)
-                    outIndex = c.dequeueOutputBuffer(info, 0)
-                }
+                drainOutputLocked(c)
             }
         } catch (e: Exception) {
             onStatusChanged?.invoke("Feed frame gagal: ${e.message ?: e.toString()}")
+        }
+    }
+
+    private fun drainOutputLocked(c: MediaCodec) {
+        val info = MediaCodec.BufferInfo()
+        while (true) {
+            val index = c.dequeueOutputBuffer(info, 0)
+            if (index >= 0) {
+                c.releaseOutputBuffer(index, true)
+            } else {
+                break
+            }
         }
     }
 }

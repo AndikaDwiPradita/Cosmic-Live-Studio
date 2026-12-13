@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
 
     // Section B
     private lateinit var connectPortInput: EditText
+    private lateinit var serverDebug: Switch
     private lateinit var connectBtn: Button
     private lateinit var disconnectBtn: Button
     private lateinit var logText: TextView
@@ -226,6 +227,8 @@ class MainActivity : AppCompatActivity() {
     private fun buildSectionB(): View {
         val card = sectionCard("ADB Stream Session", "SCRCPY ENGINE · H.264 / AVC")
 
+        serverDebug = switchRow(card, "Server Debug Log", "Tampilkan log scrcpy server dari HP 1", true)
+
         connectPortInput = field("Connect Port (5-digit)", "41295", numeric = true)
 
         card.addView(lbl("CONNECT PORT"))
@@ -336,10 +339,11 @@ class MainActivity : AppCompatActivity() {
         )
 
         decoderView = H264DecoderView(this)
-        decoderView.setVideoSize(1080, 2400)
-        decoderView.layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        val videoLp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
+        videoLp.gravity = Gravity.CENTER
+        decoderView.layoutParams = videoLp
         decoderView.onStatusChanged = { s -> log("$s") }
         decoderView.setOnTouchListener { v, event ->
             handleTouch(v, event)
@@ -490,14 +494,18 @@ class MainActivity : AppCompatActivity() {
                 kadbManager.shell(shellCmd)
                 log("Server command sent.")
 
-                // Tunggu beberapa detik agar server inisialisasi
+                // Tunggu server inisialisasi & membuka socket abstract
                 delay(1500)
 
-                // Baca log server untuk diagnostik
-                try {
-                    val logOut = kadbManager.shell("cat /data/local/tmp/scrcpy.log").trim()
-                    if (logOut.isNotEmpty()) log("server log: ${logOut.take(300)}")
-                } catch (_: Exception) {}
+                // Diagnostik: catat log server jika switch "Server Debug Log" aktif
+                if (serverDebug.isChecked) {
+                    try {
+                        val serverLog = kadbManager.shell("cat /data/local/tmp/scrcpy.log").trim()
+                        if (serverLog.isNotEmpty()) {
+                            log("Server log:\n$serverLog")
+                        }
+                    } catch (_: Exception) {}
+                }
 
                 log("Opening sockets (video then control)...")
                 val videoStream = kadbManager.openStream("localabstract:scrcpy") ?: throw Exception("Gagal video socket")
@@ -506,21 +514,31 @@ class MainActivity : AppCompatActivity() {
                 val controlStream = kadbManager.openStream("localabstract:scrcpy") ?: throw Exception("Gagal control socket")
                 log("Control socket terbuka.")
 
-                decoderView.setVideoSize(if (maxSize > 0) maxSize else 1080,
-                    if (maxSize > 0) (maxSize * 20 / 9) else 2400)
+                // Jangan setVideoSize dummy di sini; tunggu header ukuran asli dari server (onVideoSize)
+                // supaya decoder tidak dikonfigurasi dengan rasio salah.
 
                 scrcpy = ScrcpyController(
                     videoSource = videoStream.source,
                     controlSink = controlStream.sink,
-                    onFrame = { data, w, h, ptsNs, sync ->
-                        if (w > 0 && h > 0) { lastW = w; lastH = h; decoderView.setVideoSize(w, h) }
-                        decoderView.feedFrame(data, ptsNs, sync)
+                    onVideoSize = { w, h ->
+                        decoderView.setVideoSize(w, h)
+                        lastW = w
+                        lastH = h
+                    },
+                    onConfig = { config ->
+                        decoderView.setCodecConfig(config)
+                        log("Server config diterima (${config.size} byte)")
+                    },
+                    onFrame = { data, ptsUs, keyFrame ->
+                        decoderView.feedFrame(data, ptsUs, keyFrame)
                     },
                     onStateChanged = { state ->
                         log("stream: $state")
                         if (state.startsWith("STREAMING")) {
                             updateStatus("STREAMING", OK_GREEN)
-                            hudText.text = "$ip · $resLabel · $fps FPS · $bitrate Mbps"
+                            runOnUiThread {
+                                hudText.text = "$ip · $resLabel · $fps FPS · $bitrate Mbps"
+                            }
                         }
                     }
                 )
