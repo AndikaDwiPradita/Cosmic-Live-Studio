@@ -457,7 +457,9 @@ class MainActivity : AppCompatActivity() {
         lastUsed.addView(lastLabel)
 
         val lastVal = TextView(this)
-        lastVal.text = if (lastIp.isNotEmpty()) "$lastIp:$lastPort · ${listOf("720P", "1080P", "NATIVE")[lastResIndex]} · ${lastFpsIndex == 1 ? "60 FPS" : "30 FPS"} · ${lastBitrate}Mbps"
+        val resStr = listOf("720P", "1080P", "NATIVE")[lastResIndex]
+        val fpsStr = if (lastFpsIndex == 1) "60 FPS" else "30 FPS"
+        lastVal.text = if (lastIp.isNotEmpty()) "$lastIp:$lastPort · $resStr · $fpsStr · ${lastBitrate}Mbps"
             else "Belum pernah connect"
         lastVal.setTextColor(TEXT_SECONDARY)
         lastVal.textSize = 11f
@@ -732,8 +734,7 @@ class MainActivity : AppCompatActivity() {
                             updateStatus("STREAM ERROR", ERR_RED)
                             // Tampilkan overlay reconnect untuk koneksi yang terputus
                             if (!userDisconnected) {
-                                delay(500)
-                                showReconnectOverlay(state)
+                                scope.launch { delay(500); showReconnectOverlay(state) }
                             }
                         }
                     }
