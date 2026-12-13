@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(buildReconnectOverlay())
 
         setContentView(root)
+        loadSettings()
         updateStatus("DISCONNECTED", TEXT_SECONDARY)
     }
 
@@ -233,7 +234,13 @@ class MainActivity : AppCompatActivity() {
         card.addView(lbl("PAIRING CODE (6-DIGIT)"))
         card.addView(pairCodeInput)
 
-        pairBtn = primaryButton("PAIR WITH HP 1")
+        // Tombol utama: RECONNECT (pakai setting tersimpan)
+        val reconnectBtnMain = primaryButton("RECONNECT")
+        reconnectBtnMain.setOnClickListener { doConnect() }
+        card.addView(reconnectBtnMain)
+
+        // Tombol sekunder: PAIR (hanya untuk pairing pertama kali)
+        pairBtn = ghostButton("PAIR (pertama kali)")
         pairBtn.setOnClickListener { doPair() }
         card.addView(pairBtn)
 
@@ -582,6 +589,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun doConnect() {
         if (connectJobRunning) { log("Connect sedang berjalan."); return }
+        
+        // Simpan setting sebelum connect
+        saveSettings()
+
         val ip = ipInput.text.toString().trim()
         val port = connectPortInput.text.toString().trim().toIntOrNull()
         if (ip.isEmpty() || port == null || port !in 1024..65535) {
@@ -1057,6 +1068,44 @@ class MainActivity : AppCompatActivity() {
         if (stroke != 0) d.setStroke(1, stroke)
         d.cornerRadius = dp(radiusDp).toFloat()
         return d
+    }
+
+    // ================= SETTINGS PERSISTENCE =================
+    private val prefs by lazy { getSharedPreferences("cosmic_live_studio", MODE_PRIVATE) }
+
+    private fun saveSettings() {
+        try {
+            prefs.edit()
+                .putString("ip", ipInput.text.toString().trim())
+                .putString("pair_port", pairPortInput.text.toString().trim())
+                .putString("pair_code", pairCodeInput.text.toString().trim())
+                .putString("connect_port", connectPortInput.text.toString().trim())
+                .putInt("res_index", resIndex)
+                .putInt("fps_index", fpsIndex)
+                .putInt("bitrate", bitrateSeek.progress)
+                .putBoolean("server_debug", serverDebug.isChecked)
+                .putBoolean("touch", touchSwitch.isChecked)
+                .putBoolean("screen_off", screenSwitch.isChecked)
+                .apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun loadSettings() {
+        try {
+            ipInput.setText(prefs.getString("ip", ipInput.text.toString()))
+            pairPortInput.setText(prefs.getString("pair_port", pairPortInput.text.toString()))
+            pairCodeInput.setText(prefs.getString("pair_code", pairCodeInput.text.toString()))
+            connectPortInput.setText(prefs.getString("connect_port", connectPortInput.text.toString()))
+            resIndex = prefs.getInt("res_index", resIndex).coerceIn(0, 2)
+            fpsIndex = prefs.getInt("fps_index", fpsIndex).coerceIn(0, 1)
+            bitrateSeek.progress = prefs.getInt("bitrate", bitrateSeek.progress).coerceIn(0, 16)
+            serverDebug.isChecked = prefs.getBoolean("server_debug", serverDebug.isChecked)
+            touchSwitch.isChecked = prefs.getBoolean("touch", touchSwitch.isChecked)
+            screenSwitch.isChecked = prefs.getBoolean("screen_off", screenSwitch.isChecked)
+            resButtons.forEachIndexed { i, b -> styleSegment(b, i == resIndex) }
+            fpsButtons.forEachIndexed { i, b -> styleSegment(b, i == fpsIndex) }
+            bitrateLabel.text = "${bitrateSeek.progress} Mbps"
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
