@@ -13,46 +13,16 @@ import java.util.concurrent.TimeUnit
 
 /**
  * ScrcpyController v2.7 protocol implementation.
- *
- * Protokol scrcpy v2.7 (berdasarkan source scrcpy server/client):
- *
- * 1. Device metadata (client membaca dari server):
- *    - device_name: 64 bytes (null-padded, fixed length)
- *    - video_codec_id: 4 bytes (big-endian uint32, 0x68323634 = "h264")
- *    - video_width: 4 bytes (big-endian uint32)
- *    - video_height: 4 bytes (big-endian uint32)
- *
- * 2. Paket streaming video:
- *    Setiap paket memiliki header 12 bytes:
- *      - pts_flags: 8 bytes (big-endian uint64)
- *      - len: 4 bytes (big-endian uint32, panjang payload H.264 NAL units)
- *    Diikuti oleh [len] bytes payload.
- *
- * Client -> server (control socket, scrcpy v2.7):
- *    - INJECT_TOUCH_EVENT (type 0x02, 32 bytes payload):
- *      - action: 1 byte
- *      - pointer_id: 8 bytes (big-endian uint64)
- *      - x: 4 bytes (big-endian int32)
- *      - y: 4 bytes (big-endian int32)
- *      - screen_width: 2 bytes (big-endian uint16)
- *      - screen_height: 2 bytes (big-endian uint16)
- *      - pressure: 2 bytes (big-endian uint16, fixed-point u16)
- *      - action_button: 4 bytes (big-endian uint32)
- *      - buttons: 4 bytes (big-endian uint32)
- *
- *    - INJECT_KEYCODE (type 0x00, 14 bytes payload):
- *      - action: 1 byte (0=down, 1=up, 2=multi)
- *      - keycode: 4 bytes (big-endian int32)
- *      - repeat: 4 bytes (big-endian uint32)
- *      - meta_state: 4 bytes (big-endian uint32)
- *
- * Catatan: Semua payload dikemas dengan ByteBuffer (big-endian) dan ditulis
- * sekaligus menggunakan sink.write(ByteArray) untuk menghindari ambiguitas
- * tipe Int/Byte pada okio 3.x (BufferedSink.writeByte(Byte) vs writeByte(Int)).
+ * Memisahkan stream Video (source) dan stream Kontrol (sink).
+ * Protokol berdasarkan scrcpy v2.7 ControlMessageReader:
+ * - Control packet: 1 byte type + 31 bytes payload
+ *   - action(1) + pointer_id(8) + x(4) + y(4) + screen_width(2) + screen_height(2) + pressure(2) + action_button(4) + buttons(4)
+ * - Keycode packet: 14 bytes total (1 byte type + 13 bytes payload)
+ *   - action(1) + keycode(4) + repeat(4) + meta_state(4)
  */
 class ScrcpyController(
-    private val source: BufferedSource,
-    private val sink: BufferedSink,
+    private val videoSource: BufferedSource,
+    private val controlSink: BufferedSink?,
     private val onFrame: (ByteArray, Int, Int) -> Unit,
     private val onStateChanged: (String) -> Unit
 ) {
@@ -75,65 +45,49 @@ class ScrcpyController(
         onStateChanged("STREAM_STOPPED")
     }
 
-    /**
-     * Inject touch event ke HP 1 via kontrol scrcpy v2.7 (type INJECT_TOUCH_EVENT = 2).
-     *
-     * @param action 0=down, 1=up, 2=move
-     * @param x koordinat x dalam piksel layar HP 1
-     * @param y koordinat y dalam piksel layar HP 1
-     * @param pressureU16 tekanan sebagai u16 fixed-point (0xFFFF = 1.0)
-     */
-    fun injectTouch(
-        action: Int,
-        x: Int,
-        y: Int,
-        pressureU16: Int = 0xFFFF,
-        actionButton: Int = 0,
-        buttons: Int = 0
-    ) {
+    /** Inject touch event (type 0x02) ke stream Kontrol. */
+    fun injectTouch(action: Int, x: Int, y: Int, pressureU16: Int = 0xFFFF) {
+        val sink = controlSink ?: return
         if (!isStreaming) return
         try {
             val buf = ByteBuffer.allocate(32).order(ByteOrder.BIG_ENDIAN)
-            buf.put(0x02.toByte())              // type: INJECT_TOUCH_EVENT
-            buf.put(action.toByte())             // action
-            buf.putLong(0L)                      // pointer_id: 0 (single finger)
-            buf.putInt(x)                        // x (big-endian int32)
-            buf.putInt(y)                        // y (big-endian int32)
-            buf.putShort(0.toShort())            // screen_width (placeholder; actual width di-metadata)
-            buf.putShort(0.toShort())            // screen_height (placeholder; actual height di-metadata)
-            buf.putShort(pressureU16.toShort())  // pressure (u16 fixed-point)
-            buf.putInt(actionButton)             // action button
-            buf.putInt(buttons)                  // buttons
+            buf.put(0x02.toByte())              // type: INJECT_TOUCH_EVENT (1 byte)
+            buf.position(1)                       // payload starts at byte 1
+            buf.putLong(0L)                       // pointer_id: 0 (8 bytes)
+            buf.putInt(x)                         // x (4 bytes big-endian)
+            buf.putInt(y)                         // y (4 bytes big-endian)
+            buf.putShort(0.toShort())             // screen_width (2 bytes big-endian)
+            buf.putShort(0.toShort())             // screen_height (2 bytes big-endian)
+            buf.putShort(pressureU16.toShort())   // pressure (2 bytes u16 fixed-point)
+            buf.putInt(0)                         // action_button (4 bytes)
+            buf.putInt(0)                         // buttons (4 bytes)
+            // Total: 1 + 8 + 4 + 4 + 2 + 2 + 2 + 4 + 4 = 31 bytes payload
+            // + 1 byte type = 32 bytes total (sesuai scrcpy v2.7)
             sink.write(buf.array())
             sink.flush()
         } catch (_: Exception) { }
     }
 
-    /**
-     * Inject keycode (kirim event down + up) ke HP 1 via kontrol scrcpy v2.7
-     * (type INJECT_KEYCODE = 0).
-     *
-     * @param keycode kode tombol Android (misal KEYCODE_BACK=4, KEYCODE_HOME=3,
-     *                KEYCODE_APP_SWITCH=187)
-     * @param metaState meta state (bitmask META_*)
-     */
-    fun injectKeycode(keycode: Int, metaState: Int = 0) {
+    /** Inject keycode (type 0x00) ke stream Kontrol. */
+    fun injectKeycode(keycode: Int) {
+        val sink = controlSink ?: return
         if (!isStreaming) return
         try {
+            // Down event
             val down = ByteBuffer.allocate(14).order(ByteOrder.BIG_ENDIAN)
             down.put(0x00.toByte())              // type: INJECT_KEYCODE
-            down.put(0)                          // action: down
-            down.putInt(keycode)
-            down.putInt(0)                        // repeat
-            down.putInt(metaState)
+            down.put(0.toByte())                 // action: down
+            down.putInt(keycode)                 // keycode (big-endian int32)
+            down.putInt(0)                        // repeat count
+            down.putInt(0)                        // metaState
             sink.write(down.array())
-
+            // Up event
             val up = ByteBuffer.allocate(14).order(ByteOrder.BIG_ENDIAN)
             up.put(0x00.toByte())                // type: INJECT_KEYCODE
-            up.put(1)                             // action: up
+            up.put(1.toByte())                   // action: up
             up.putInt(keycode)
             up.putInt(0)                          // repeat
-            up.putInt(metaState)
+            up.putInt(0)                          // metaState
             sink.write(up.array())
             sink.flush()
         } catch (_: Exception) { }
@@ -141,53 +95,45 @@ class ScrcpyController(
 
     private suspend fun runStreamLoop() {
         try {
-            // 1. Baca device name (64 bytes)
+            // 1. Metadata dari video source (hanya sekali di awal)
             val nameBuf = ByteArray(64)
-            source.readFully(nameBuf)
-            onStateChanged("DEVICE: " + String(nameBuf, Charsets.UTF_8).trimEnd('\u0000', ' '))
+            videoSource.readFully(nameBuf)
+            val deviceName = String(nameBuf, Charsets.UTF_8).trimEnd('\u0000', ' ')
+            onStateChanged("DEVICE: $deviceName")
 
-            // 2. Baca video codec id (4 bytes BE)
             val codecBuf = ByteArray(4)
-            source.readFully(codecBuf)
+            videoSource.readFully(codecBuf)
             val codecId = intBE(codecBuf, 0)
-            onStateChanged("CODEC: 0x" + Integer.toHexString(codecId))
 
-            // 3. Baca video size (width 4 + height 4 = 8 bytes BE)
             val sizeBuf = ByteArray(8)
-            source.readFully(sizeBuf)
+            videoSource.readFully(sizeBuf)
             val vw = intBE(sizeBuf, 0)
             val vh = intBE(sizeBuf, 4)
-            onStateChanged("VIDEO: ${vw}x${vh}")
+            onStateChanged("STREAMING: ${vw}x${vh}")
 
-            onStateChanged("STREAMING")
-
-            // 4. Loop baca paket video (header 12 bytes: pts_flags 8 + len 4, lalu payload)
+            // 2. Loop baca paket video (header 12 bytes: pts_flags 8 + len 4, lalu payload)
             while (isStreaming) {
                 val header = ByteArray(12)
-                source.readFully(header)
+                videoSource.readFully(header)
                 val len = intBE(header, 8)
 
-                if (len < 0 || len > (1 shl 22)) {
-                    onStateChanged("STREAM_ERROR: invalid length $len")
-                    break
-                }
+                if (len < 0 || len > (1 shl 22)) break
 
                 val payload = ByteArray(len)
-                source.readFully(payload)
+                videoSource.readFully(payload)
                 onFrame(payload, vw, vh)
             }
         } catch (e: Exception) {
             if (isStreaming) {
                 onStateChanged("STREAM_ERROR: ${e.message}")
-                delay(TimeUnit.SECONDS.toMillis(2).toLong())
+                delay(2000)
             }
         }
     }
 
-    // Baca int32 big-endian dari array byte mulai offset [off].
     private fun intBE(b: ByteArray, off: Int): Int =
         ((b[off].toInt() and 0xFF) shl 24) or
             ((b[off + 1].toInt() and 0xFF) shl 16) or
-            ((b[off + 2].toInt() and 0xFF) shl 8) or
-            (b[off + 3].toInt() and 0xFF)
+                ((b[off + 2].toInt() and 0xFF) shl 8) or
+                (b[off + 3].toInt() and 0xFF)
 }

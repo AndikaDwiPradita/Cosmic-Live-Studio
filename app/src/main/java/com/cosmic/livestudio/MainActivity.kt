@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -454,45 +455,47 @@ class MainActivity : AppCompatActivity() {
         val maxSize = when (resIndex) { 0 -> 1280; 1 -> 1920; else -> 0 }
 
         updateStatus("CONNECTING…", TEXT_SECONDARY)
-        log("Connect $ip:$port [$resLabel @ $fps FPS, $bitrate Mbps] …")
+        log("Connect $ip:$port […]")
         setBusy(connectBtn, true)
 
         scope.launch {
             try {
                 kadbManager.ensureKeyPair()
-                val connected = kadbManager.connect(ip, port)
-                if (!connected) {
-                    throw Exception("Gagal konek ADB ke $ip:$port")
-                }
-                log("ADB tersambung via Kadb.")
+                if (!kadbManager.connect(ip, port)) throw Exception("Gagal konek ADB.")
+                log("ADB tersambung.")
 
-                // salin scrcpy-server.jar dari assets
-                val local = File(cacheDir, "scrcpy-server.jar")
-                extractAsset("scrcpy-server.jar", local)
-                log("scrcpy-server.jar: ${local.length()} bytes")
-
-                // push ke device
                 val remote = "/data/local/tmp/scrcpy-server.jar"
-                kadbManager.pushFile(local.absolutePath, remote)
-                log("✔ Server ter-push ke $remote.")
 
-                // jalankan server
-                val args = buildString {
-                    append("CLASSPATH=$remote app_process / com.genymobile.scrcpy.Server 2.7 ")
-                    append("log_level=info audio=${audioSwitch.isChecked} ")
-                    if (maxSize > 0) append("max_size=$maxSize ")
-                    append("max_fps=$fps video_bit_rate=${bitrate * 1_000_000} ")
-                }
-                val out = kadbManager.shell(args)
-                log("server: ${out.take(160).ifEmpty { "started" }}")
+                // Jalankan server di background dengan tunnel_forward=true agar server mendengarkan koneksi
+                // audio=false agar tidak perlu membuka socket audio (mencegah error urutan accept)
+                val args = "CLASSPATH=$remote app_process / com.genymobile.scrcpy.Server 2.7 " +
+                           "tunnel_forward=true control=true audio=false " +
+                           "max_size=$maxSize max_fps=$fps video_bit_rate=${bitrate * 1_000_000}"
 
-                // buka stream scrcpy
-                val stream = kadbManager.openStream("localabstract:scrcpy") ?: throw Exception("Gagal membuka stream scrcpy")
-                decoderView.setVideoSize(if (maxSize > 0) maxSize else 1080, if (maxSize > 0) (maxSize * 20 / 9) else 2400)
+                // Jalankan command shell dengan redirect output ke file log dan background dengan &
+                val shellCmd = "$args > /data/local/tmp/scrcpy.log 2>&1 &"
+                kadbManager.shell(shellCmd)
+                log("Server command sent.")
+
+                // Tunggu beberapa detik agar server inisialisasi
+                delay(1500)
+
+                // Baca log server untuk diagnostik
+                try {
+                    val logOut = kadbManager.shell("cat /data/local/tmp/scrcpy.log").trim()
+                    if (logOut.isNotEmpty()) log("server log: ${logOut.take(300)}")
+                } catch (_: Exception) {}
+
+                log("Opening sockets (video then control)...")
+                val videoStream = kadbManager.openStream("localabstract:scrcpy") ?: throw Exception("Gagal video socket")
+                log("Video socket terbuka.")
+
+                val controlStream = kadbManager.openStream("localabstract:scrcpy") ?: throw Exception("Gagal control socket")
+                log("Control socket terbuka.")
 
                 scrcpy = ScrcpyController(
-                    source = stream.source,
-                    sink = stream.sink,
+                    videoSource = videoStream.source,
+                    controlSink = controlStream.sink,
                     onFrame = { data, w, h ->
                         if (w > 0 && h > 0) { lastW = w; lastH = h; decoderView.setVideoSize(w, h) }
                         decoderView.feedFrame(data)
@@ -514,10 +517,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 log("✘ ${e.message}")
                 updateStatus("ERROR", ERR_RED)
-                runOnUiThread {
-                    setBusy(connectBtn, false)
-                    Toast.makeText(this@MainActivity, e.message ?: "connect error", Toast.LENGTH_LONG).show()
-                }
+                runOnUiThread { setBusy(connectBtn, false) }
             }
         }
     }
