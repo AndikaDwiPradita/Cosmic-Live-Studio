@@ -77,7 +77,6 @@ class MainActivity : AppCompatActivity() {
     // Stream options
     private lateinit var touchSwitch: Switch
     private lateinit var screenSwitch: Switch
-    private lateinit var audioSwitch: Switch
     private lateinit var bitrateSeek: SeekBar
     private lateinit var bitrateLabel: TextView
     private var resIndex = 1          // 0=720P, 1=1080P, 2=NATIVE
@@ -279,7 +278,13 @@ class MainActivity : AppCompatActivity() {
         // Switches
         touchSwitch = switchRow(card, "Remote Touch Control", "Kendalikan layar HP 1 dari HP 2", true)
         screenSwitch = switchRow(card, "Turn Off HP 1 Screen", "Hemat baterai saat mirror", false)
-        audioSwitch = switchRow(card, "Forward Internal Audio", "Audio internal Android 11+", true)
+        // Forward audio disabled untuk build ini (membutuhkan socket audio & decode PCM).
+        val audioHint = TextView(this)
+        audioHint.text = "AUDIO · video-only build (audio forwarding menyusul update)"
+        audioHint.setTextColor(TEXT_MUTED)
+        audioHint.textSize = 9f
+        audioHint.setTypeface(Typeface.MONOSPACE)
+        card.addView(audioHint)
 
         connectBtn = primaryButton("CONNECT & MIRROR")
         connectBtn.setOnClickListener { doConnect() }
@@ -507,9 +512,9 @@ class MainActivity : AppCompatActivity() {
                 scrcpy = ScrcpyController(
                     videoSource = videoStream.source,
                     controlSink = controlStream.sink,
-                    onFrame = { data, w, h ->
+                    onFrame = { data, w, h, ptsNs, sync ->
                         if (w > 0 && h > 0) { lastW = w; lastH = h; decoderView.setVideoSize(w, h) }
-                        decoderView.feedFrame(data)
+                        decoderView.feedFrame(data, ptsNs, sync)
                     },
                     onStateChanged = { state ->
                         log("stream: $state")

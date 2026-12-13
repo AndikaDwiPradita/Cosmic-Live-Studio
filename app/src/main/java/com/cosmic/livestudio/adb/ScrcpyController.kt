@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 class ScrcpyController(
     private val videoSource: BufferedSource,
     private val controlSink: BufferedSink?,
-    private val onFrame: (ByteArray, Int, Int) -> Unit,
+    private val onFrame: (data: ByteArray, w: Int, h: Int, ptsNs: Long, sync: Boolean) -> Unit,
     private val onStateChanged: (String) -> Unit
 ) {
 
@@ -132,6 +132,8 @@ class ScrcpyController(
             // 3. Loop baca paket video
             // Setiap paket memiliki header 12 bytes: pts_flags (8 bytes) + len (4 bytes BIG-ENDIAN)
             // Diikuti oleh [len] bytes payload.
+            // 64-bit header scrcpy: bit tertinggi = flags (SYNC=bit0), 56 bit bawah = PTS dalam NANOSECONDE.
+            // MediaCodec butuh PTS dalam MIKROSECONDE, jadi konversi dilakukan di sisi decoder.
             while (isStreaming) {
                 val header = ByteArray(12)
                 videoSource.readFully(header)
@@ -139,9 +141,14 @@ class ScrcpyController(
 
                 if (len < 0 || len > (1 shl 22)) break
 
+                val rawPts = longBE(header, 0)
+                val flags = (rawPts ushr 56).toInt()
+                val ptsNs = rawPts and 0x00FFFFFFFFFFFFFFL
+                val sync = (flags and 0x01) != 0
+
                 val payload = ByteArray(len)
                 videoSource.readFully(payload)
-                onFrame(payload, vw, vh)
+                onFrame(payload, vw, vh, ptsNs, sync)
             }
         } catch (e: Exception) {
             if (isStreaming) {
@@ -149,6 +156,14 @@ class ScrcpyController(
                 delay(2000)
             }
         }
+    }
+
+    private fun longBE(b: ByteArray, off: Int): Long {
+        var v = 0L
+        for (i in 0 until 8) {
+            v = (v shl 8) or (b[off + i].toLong() and 0xFF)
+        }
+        return v
     }
 
     private fun intBE(b: ByteArray, off: Int): Int =
