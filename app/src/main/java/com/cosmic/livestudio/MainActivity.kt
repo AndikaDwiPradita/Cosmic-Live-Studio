@@ -472,6 +472,11 @@ class MainActivity : AppCompatActivity() {
         reconnectBtn.setOnClickListener { doReconnect() }
         card.addView(reconnectBtn)
 
+        // Disconnect button (untuk disconnect sepenuhnya)
+        val disconnectBtn = ghostButton("DISCONNECT")
+        disconnectBtn.setOnClickListener { doDisconnect() }
+        card.addView(disconnectBtn)
+
         // Manual settings button
         val manualBtn = ghostButton("Ganti Setting")
         manualBtn.setOnClickListener { reconnectContainer.visibility = View.GONE }
@@ -1057,8 +1062,4 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         try { scrcpy?.stop() } catch (_: Exception) {}
-        kadbManager.close()
-        scope.cancel()
-    }
-}
-                                                                                                                                                                                                                  
+        kadbMan
