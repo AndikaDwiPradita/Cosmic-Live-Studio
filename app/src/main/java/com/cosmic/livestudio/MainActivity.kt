@@ -248,7 +248,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun injectTouch(action: Int, x: Float, y: Float) {
-            scope.launch { scrcpy?.injectTouch(action, x, y) ?: Unit }
+            scope.launch { scrcpy?.injectTouch(action, x.toInt(), y.toInt()) ?: Unit }
         }
 
         @JavascriptInterface
@@ -343,14 +343,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun logToJs(msg: String) {
-        postJs("appendLog($jsEscape(msg),'dim');")
+        postJs("appendLog('" + jsEscape(msg) + "','dim');")
     }
 
-    private fun jsEscape(s: String): String = s
-        .replace("\\", "\\\\")
-        .replace("'", "\\'")
-        .replace("\n", "\\n")
-        .replace("\r", "")
+    private fun jsEscape(s: String): String {
+        return s
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\n", "\\n")
+            .replace("\r", "")
+    }
 
     // ================= CONNECT / STREAM =================
     private suspend fun runConnect(
@@ -395,7 +397,7 @@ class MainActivity : AppCompatActivity() {
             if (serverDebug) {
                 try {
                     val serverLog = kadbManager.shell("cat /data/local/tmp/scrcpy.log").trim()
-                    if (serverLog.isNotEmpty()) postJs("appendLog('Server log:\\n$jsEscape(serverLog)','dim');")
+                    if (serverLog.isNotEmpty()) postJs("appendLog('Server log:\\n" + jsEscape(serverLog) + "','dim');")
                 } catch (_: Exception) {}
             }
 
@@ -519,16 +521,16 @@ class MainActivity : AppCompatActivity() {
         val intX = nx.toInt()
         val intY = ny.toInt()
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> ctrl.injectTouch(0, intX.toFloat(), intY.toFloat())
-            MotionEvent.ACTION_MOVE -> ctrl.injectTouch(2, intX.toFloat(), intY.toFloat())
-            MotionEvent.ACTION_UP -> ctrl.injectTouch(1, intX.toFloat(), intY.toFloat())
+            MotionEvent.ACTION_DOWN -> ctrl.injectTouch(0, intX, intY)
+            MotionEvent.ACTION_MOVE -> ctrl.injectTouch(2, intX, intY)
+            MotionEvent.ACTION_UP -> ctrl.injectTouch(1, intX, intY)
         }
         return true
     }
 
     // ================= UI HELPERS =================
     private fun log(msg: String) {
-        activityRunOnUiThread { postJs("appendLog($jsEscape(msg),'dim');") }
+        activityRunOnUiThread { postJs("appendLog('" + jsEscape(msg) + "','dim');") }
     }
 
     private fun extractAsset(name: String, dest: File) {
@@ -538,6 +540,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ================= LIFECYCLE =================
+    private fun doDisconnect() {
+        userDisconnected = true
+        scope.launch {
+            try { scrcpy?.stop() } catch (_: Exception) {}
+            scrcpy = null
+            kadbManager.close()
+            runOnUiThread {
+                hideVideoOverlay()
+                postJs("closeMirror(); setAdbStatus('DISCONNECTED',''); appendLog('Disconnected.');")
+                Toast.makeText(this@MainActivity, "Disconnected", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         try { scrcpy?.stop() } catch (_: Exception) {}
